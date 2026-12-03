@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Riho-He/antigravity-compaction-guard/ci.yml?style=flat-square&label=CI)](https://github.com/Riho-He/antigravity-compaction-guard/actions)
 [![Stars](https://img.shields.io/github/stars/Riho-He/antigravity-compaction-guard?style=flat-square&color=f59e0b)](https://github.com/Riho-He/antigravity-compaction-guard/stargazers)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%E7%BA%AF%E6%A0%87%E5%87%86%E5%BA%93-0ea5e9?style=flat-square)
-![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-475569?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-475569?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)
 
 [10 秒安装](#安装指南) · [60 秒自测出图](#60-秒用自己的真实日志验货纯只读--一键出分享卡) · [真机日志实证](#全是真机日志硬核数据不是拍脑袋的演示) · [命令与配置参考](docs/REFERENCE.md)
@@ -37,7 +37,7 @@
 
 ## 安装指南
 
-**环境要求**：Antigravity Desktop（已在 `2.37.0` 全流程实测）、macOS 或 Linux（POSIX）、Python `3.9+`（纯标准库，无需 `pip install`）。
+**环境要求**：Antigravity Desktop（已在 `2.37.0` 全流程实测）、macOS、Linux 或 Windows、Python `3.9+`（纯标准库，无需 `pip install`）。
 
 ### 方式一：发一句话给 Antigravity 自动安装（最快）
 
@@ -47,8 +47,16 @@
 
 ### 方式二：终端一行命令安装
 
+**macOS / Linux：**
+
 ```sh
 git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git ~/.gemini/config/plugins/compaction-guard && python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check
+```
+
+**Windows（PowerShell）：**
+
+```powershell
+git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git "$HOME\.gemini\config\plugins\compaction-guard"; python -B "$HOME\.gemini\config\plugins\compaction-guard\scripts\guard.py" --self-check
 ```
 
 随后在 Antigravity 中打开 **Customizations → Installed**，启用 **Compaction Guard** 并开启新对话即可。如果只想先在单个项目中试用，可将同一目录安装到 `<workspace>/.agents/plugins/compaction-guard`。5 分钟桌面端验活记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md)（[Antigravity 插件文档](https://antigravity.google/docs/plugins) · [Hook 规范](https://antigravity.google/docs/build-plugins)）。
@@ -56,14 +64,14 @@ git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git 
 <details>
 <summary><strong>进阶：从 Release ZIP / 本地源码原子安装与校验（CI 自动验证）</strong></summary>
 
-升级前请关闭 Antigravity、备份 `~/.antigravity-anchors`，先执行下文的“保留历史卸载”，再安装新版本（脚本默认拒绝覆盖已有目录，并校验 `plugin.json` 版本为 `1.5.1`）。在解压后的 `v1.5.1.zip` 或本地仓库目录执行（或设置 `RELEASE_DIR` 为其绝对路径）：
+升级前请关闭 Antigravity、备份 `~/.antigravity-anchors`，先执行下文的“保留历史卸载”，再安装新版本（脚本默认拒绝覆盖已有目录，并校验 `plugin.json` 版本为 `1.6.0`）。在解压后的 `v1.6.0.zip` 或本地仓库目录执行（或设置 `RELEASE_DIR` 为其绝对路径）：
 
 ```sh
 (
   set -eu
   src=${RELEASE_DIR:-"$PWD"}
   plugin="$HOME/.gemini/config/plugins/compaction-guard"
-  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.1") else "Expected Compaction Guard 1.5.1")' "$src/plugin.json"
+  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.6.0") else "Expected Compaction Guard 1.6.0")' "$src/plugin.json"
   if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
   mkdir -p "$HOME/.gemini/config/plugins"
   stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
@@ -74,7 +82,7 @@ git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git 
 )
 ```
 
-运行内置自检（成功时返回 `"version": "1.5.1"` 且 `"ok": true`）：
+运行内置自检（成功时返回 `"version": "1.6.0"` 且 `"ok": true`）：
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/compaction-guard/scripts/guard.py" --self-check
@@ -276,7 +284,7 @@ stateDiagram-v2
 
 ## 配置与隐私
 
-私有数据默认保存在 `~/.antigravity-anchors`（目录权限 `0700`，文件权限 `0600`）。如需调整阈值或开关，可在 `~/.antigravity-anchors/policy.json` 中覆盖常用项：
+私有数据默认保存在 `~/.antigravity-anchors`（POSIX 下目录权限 `0700`、文件权限 `0600`；Windows 下依托 NTFS 用户私有目录，配合重解析点拒绝与 `msvcrt` 文件锁）。如需调整阈值或开关，可在 `~/.antigravity-anchors/policy.json` 中覆盖常用项：
 
 | 配置项 | 默认值 | 说明 |
 | --- | ---: | --- |
@@ -351,15 +359,15 @@ PY
 # 校验自动生成的 CLI 与配置参考文档
 python3 -B -W default tools/generate_reference.py --check
 
-# 运行全量测试（118 项，含真实回环 HTTP 与洁净室安装/卸载验证）
+# 运行全量测试（含真实回环 HTTP、Windows 后端单测与洁净室安装/卸载验证）
 COMPACTION_GUARD_REQUIRE_HTTP=1 python3 -B -W default -m unittest discover -s tests -v
 
 # 构建确定性发布 ZIP（目标路径须在源码树外）
-python3 -B tools/build_release.py ../v1.5.1.zip
+python3 -B tools/build_release.py ../v1.6.0.zip
 ```
 
-- **高强度自动化测试**：全量 `118/118` 单元测试与 `8/8` 自检零 Warning 通过；CI 矩阵覆盖 `ubuntu-24.04` / `macos-latest` × Python `3.9` / `3.11` / `3.13`（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）。
-- **真实桌面端验活**：已在 **Antigravity Desktop `2.37.0`**（`macOS 27.2 arm64`）完成全部 5 项实测，记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+- **高强度自动化测试**：全量单元测试与 `8/8` 自检零 Warning 通过；CI 矩阵覆盖 `ubuntu-24.04` / `macos-latest` / `windows-latest` × Python `3.9` / `3.11` / `3.13`（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）。
+- **真实桌面端验活**：已在 **Antigravity Desktop `2.37.0`**（`macOS 27.2 arm64`）完成全部 5 项实测，记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md)、[docs/MARKETPLACE_SUBMISSION.md](docs/MARKETPLACE_SUBMISSION.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 

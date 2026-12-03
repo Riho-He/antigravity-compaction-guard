@@ -21,7 +21,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from child_runtime import child_environment, run_child
+from child_runtime import child_environment, run_child, split_shell_command
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -369,7 +369,7 @@ class CompactionGuardReleaseTests(unittest.TestCase):
         digests = set(re.findall(r"(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])", message))
         self.assertEqual(len(digests), 1, message)
         digest = digests.pop()
-        command = shlex.split(message.splitlines()[-1])
+        command = split_shell_command(message.splitlines()[-1])
         self.assertIn("--workspace", command)
         self.assertIn("--target-cid", command)
         proc = run_child(
@@ -598,14 +598,20 @@ class CompactionGuardReleaseTests(unittest.TestCase):
         p.write_bytes(encode(response(80_000)))
         req = make_payload("warm-io", p, ws=str(self.ws_a))
         self.assertEqual(guard.handle_pre_invocation(req), {})
-        with (
-            mock.patch.object(os, "replace", wraps=os.replace) as rep_cnt,
-            mock.patch.object(os, "fchmod", wraps=os.fchmod) as chmod_cnt,
-        ):
+        with contextlib.ExitStack() as stack:
+            rep_cnt = stack.enter_context(
+                mock.patch.object(os, "replace", wraps=os.replace)
+            )
+            chmod_cnt = (
+                stack.enter_context(mock.patch.object(os, "fchmod", wraps=os.fchmod))
+                if hasattr(os, "fchmod")
+                else None
+            )
             nonempty = sum(bool(guard.handle_pre_invocation(req)) for _ in range(100))
         self.assertEqual(nonempty, 0)
         self.assertEqual(rep_cnt.call_count, 0)
-        self.assertEqual(chmod_cnt.call_count, 0)
+        if chmod_cnt is not None:
+            self.assertEqual(chmod_cnt.call_count, 0)
 
         blocker = self.d / "not-a-dir"
         blocker.write_text("file")
@@ -927,7 +933,7 @@ class CompactionGuardReleaseTests(unittest.TestCase):
         manifest_info = json.loads(
             (PLUGIN_ROOT / "plugin.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(manifest_info["version"], "1.5.1")
+        self.assertEqual(manifest_info["version"], "1.6.0")
         for event in ("SessionStart", "PreInvocation"):
             self.assertNotIn("PLUGIN_ROOT", manifest[event][0]["command"])
             script = "hook_entry.py" if event == "PreInvocation" else "guard.py"
@@ -2317,7 +2323,7 @@ class CompactionGuardReleaseTests(unittest.TestCase):
                     check=True,
                 )
                 st_obj = json.loads(st_proc.stdout)
-                self.assertEqual(st_obj["version"], "1.5.1")
+                self.assertEqual(st_obj["version"], "1.6.0")
                 self.assertEqual(
                     st_obj["outgoing_relay"]["spawned_cid"], r_fb["conversation_id"]
                 )

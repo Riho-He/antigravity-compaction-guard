@@ -12,7 +12,7 @@ import threading
 import unittest
 from unittest import mock
 
-from child_runtime import child_environment, run_child
+from child_runtime import child_environment, run_child, split_shell_command
 import test_compaction_guard as release
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +97,7 @@ class HostAndCompatibilityTests(unittest.TestCase):
     def test_manifest_interpreter_flags_and_detected_child_warning(self):
         probe = "import json,sys;print(json.dumps([sys.executable,sys.warnoptions,sys.dont_write_bytecode]))"
         for name in ("SessionStart", "PreInvocation"):
-            words = shlex.split(self.manifest[name][0]["command"])
+            words = split_shell_command(self.manifest[name][0]["command"])
             script_pos = next(i for i, word in enumerate(words) if word.endswith(".py"))
             result = run_child(
                 [*words[:script_pos], "-c", probe],
@@ -122,6 +122,7 @@ class HostAndCompatibilityTests(unittest.TestCase):
                 check=True,
             )
 
+    @unittest.skipUnless(os.name == "posix", "v1.4 archive fixture uses POSIX root paths")
     def test_release_v14_heads_bindings_outgoing_journal_and_state(self):
         import anchor
         import guard
@@ -167,6 +168,7 @@ class HostAndCompatibilityTests(unittest.TestCase):
                     hashlib.sha256(historical.read_bytes()).hexdigest(), digest
                 )
 
+    @unittest.skipUnless(os.name == "posix", "v1.4 archive fixture uses POSIX root paths")
     def test_release_v14_offers_and_confirmations(self):
         import anchor
 
@@ -194,7 +196,7 @@ class HostAndCompatibilityTests(unittest.TestCase):
         pending = samples["pending"]
         out = self.hook("SessionStart", pending["target"], "/", now)
         text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
-        command = shlex.split(text.splitlines()[-1])
+        command = split_shell_command(text.splitlines()[-1])
         self.assertIn(pending["digest"], command)
         self.assertEqual(
             self.hook("PreInvocation", pending["target"], "/", now + 1), {}
@@ -262,7 +264,7 @@ class HostAndCompatibilityTests(unittest.TestCase):
                 )
                 message = offered["injectSteps"][0]["systemMessage"]["systemMessage"]
                 read = run_child(
-                    shlex.split(message.splitlines()[-1]),
+                    split_shell_command(message.splitlines()[-1]),
                     cwd=self.base,
                     capture_output=True,
                     text=True,

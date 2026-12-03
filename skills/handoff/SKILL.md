@@ -3,9 +3,9 @@ name: handoff
 description: Save or resume a private revision, create an idle successor, continue authorized work, or update a waiting handoff.
 ---
 
-# Handoff · Compaction Guard 1.5.1
+# Handoff · Compaction Guard 1.6.0
 
-Use the plugin's bundled scripts under its actual installation root. Complete the current atomic step and deliver the requested results. Append the returned jump link when a target exists. A handoff records the user's existing scope and pending checks.
+Use the plugin's bundled scripts under its actual installation root. Complete the current atomic step and deliver the requested results. Append the returned jump link when a target exists. A handoff records the user's existing scope and pending checks. `handoff_session.py` and `anchor.py` access `~/.antigravity-anchors` and the local loopback service; if a sandboxed invocation returns SANDBOX_BLOCKED, retry the same command outside the sandbox with host permissions.
 
 ## Save or relay
 

@@ -5,6 +5,7 @@ import hashlib
 import importlib
 import importlib.machinery
 import json
+import os
 import re
 import shlex
 import sys
@@ -28,6 +29,7 @@ import relay_core
 
 PUBLIC_DOCS = ("README.md", "skills/handoff/SKILL.md", "rules/AGENTS.md")
 PURE_STDLIB = {"__future__", "dataclasses", "enum", "hashlib", "json", "math", "re", "typing"}
+PLATFORM_STDLIB = {"fcntl", "msvcrt"}
 FORBIDDEN_PURE_CALLS = {"open", "input", "print", "eval", "exec", "compile", "__import__", "breakpoint"}
 CODE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\Z")
 
@@ -149,7 +151,7 @@ class ArchitectureAndDocs(unittest.TestCase):
         for path in paths:
             tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=9, filename=str(path))
             for module in imports(tree):
-                if module in local or module in sys.builtin_module_names:
+                if module in local or module in sys.builtin_module_names or module in PLATFORM_STDLIB:
                     continue
                 if importlib.machinery.FrozenImporter.find_spec(module) is not None:
                     continue
@@ -182,7 +184,7 @@ class ArchitectureAndDocs(unittest.TestCase):
         self.assertIn(("recover",), actual["handoff_session.py"])
         self.assertIn(("abandon-draft",), actual["handoff_session.py"])
         self.assertIn("--allow-cross-workspace", actual["anchor.py"][("read-ref",)])
-        version = json.loads((ROOT / "plugin.json").read_text())["version"]
+        version = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
         self.assertEqual(policy.VERSION, version)
         for rel in PUBLIC_DOCS:
             path = ROOT / rel
@@ -223,9 +225,10 @@ class ArchitectureAndDocs(unittest.TestCase):
                     if token.startswith("--"):
                         self.assertIn(token.split("=")[0], allowed, f"{rel}: {script} {command}")
 
+    @unittest.skipUnless(os.name == "posix", "POSIX /bin/sh install/uninstall blocks")
     def test_readme_installs_reads_and_uninstalls_after_normal_hook_use(self):
         blocks = dict(re.findall(r"^<!-- run: ([\w-]+) -->\n```sh\n(.*?)^```$",
-                                 (ROOT / "README.md").read_text(), re.M | re.S))
+                                 (ROOT / "README.md").read_text(encoding="utf-8"), re.M | re.S))
         self.assertEqual(tuple(blocks), ("install", "verify", "save-read", "uninstall-keep", "uninstall-purge"))
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
@@ -252,8 +255,97 @@ class ArchitectureAndDocs(unittest.TestCase):
             documented("uninstall-purge")
             self.assertFalse(store.exists())
 
+    def test_marketplace_manifest_and_skill_contract(self):
+        """Enforce official Antigravity Marketplace plugin & skill validation rules."""
+        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+        self.assertIsInstance(manifest, dict)
+        name = manifest.get("name", "")
+        self.assertRegex(name, r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+        self.assertLessEqual(len(name), 64)
+        self.assertEqual(name, "compaction-guard")
+
+        display_name = manifest.get("displayName", "")
+        self.assertIsInstance(display_name, str)
+        self.assertTrue(display_name.strip())
+        for forbidden_brand in ("antigravity", "google", "gemini"):
+            self.assertNotIn(forbidden_brand, display_name.lower())
+
+        description = manifest.get("description", "")
+        self.assertIsInstance(description, str)
+        self.assertTrue(20 <= len(description) <= 300)
+
+        version = manifest.get("version", "")
+        self.assertRegex(version, r"^\d+\.\d+\.\d+\Z")
+        self.assertEqual(version, policy.VERSION)
+
+        logo = manifest.get("logo", "")
+        self.assertIsInstance(logo, str)
+        self.assertTrue(logo and "://" not in logo and ".." not in Path(logo).parts)
+        logo_path = (ROOT / logo).resolve()
+        self.assertTrue(logo_path.is_file(), f"Missing logo asset: {logo}")
+        self.assertIn(logo_path.suffix.lower(), {".svg", ".png"})
+        if logo_path.suffix.lower() == ".svg":
+            svg_text = logo_path.read_text(encoding="utf-8")
+            self.assertIn("<svg", svg_text)
+            vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg_text)
+            self.assertIsNotNone(vb, "SVG logo must declare a numeric viewBox")
+            self.assertEqual(vb.group(1), vb.group(2), "Marketplace logo must be 1:1 square")
+
+        author = manifest.get("author")
+        self.assertIsInstance(author, dict)
+        self.assertTrue(isinstance(author.get("name"), str) and author["name"].strip())
+        self.assertTrue(str(author.get("url", "")).startswith("https://"))
+        for field in ("homepage", "repository"):
+            self.assertTrue(str(manifest.get(field, "")).startswith("https://"), field)
+
+        prompts = manifest.get("suggestedPrompts")
+        self.assertIsInstance(prompts, list)
+        self.assertTrue(prompts and all(isinstance(p, str) and p.strip() for p in prompts))
+
+        hooks = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(hooks.keys()), {name})
+        for event_name, handlers in hooks[name].items():
+            self.assertIsInstance(handlers, list)
+            self.assertTrue(handlers, event_name)
+            for handler in handlers:
+                self.assertEqual(handler.get("type"), "command")
+                self.assertIsInstance(handler.get("command"), str)
+                self.assertTrue(handler["command"].strip())
+                self.assertIsInstance(handler.get("timeout"), (int, float))
+                self.assertGreater(handler["timeout"], 0)
+                script_match = re.search(r"\./(scripts/[A-Za-z0-9_.-]+\.py)", handler["command"])
+                self.assertIsNotNone(script_match, handler["command"])
+                self.assertTrue((ROOT / script_match.group(1)).is_file(), script_match.group(1))
+
+        skill_dirs = sorted(p for p in (ROOT / "skills").iterdir() if p.is_dir())
+        self.assertTrue(skill_dirs)
+        for skill_dir in skill_dirs:
+            skill_md = skill_dir / "SKILL.md"
+            self.assertTrue(skill_md.is_file(), str(skill_dir))
+            body = skill_md.read_text(encoding="utf-8")
+            fm = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n", body, re.S)
+            self.assertIsNotNone(fm, f"Missing YAML frontmatter in {skill_md}")
+            fm_fields = {}
+            for line in fm.group(1).splitlines():
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    fm_fields[k.strip()] = v.strip().strip('"').strip("'")
+            self.assertEqual(fm_fields.get("name"), skill_dir.name)
+            self.assertRegex(fm_fields["name"], r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+            self.assertTrue(fm_fields.get("description"), str(skill_md))
+
+        self.assertTrue((ROOT / "docs" / "MARKETPLACE_SUBMISSION.md").is_file())
+
     def test_distribution_has_no_local_state_or_machine_paths(self):
-        required = ["LICENSE", ".gitignore", "SECURITY.md", "CHANGELOG.md", ".github/workflows/ci.yml", "docs/LIVE_HOST_VERIFICATION.md"]
+        required = [
+            "LICENSE",
+            ".gitignore",
+            "SECURITY.md",
+            "CHANGELOG.md",
+            ".github/workflows/ci.yml",
+            "docs/LIVE_HOST_VERIFICATION.md",
+            "docs/MARKETPLACE_SUBMISSION.md",
+        ]
         self.assertTrue(all((ROOT / name).is_file() for name in required))
         forbidden_names = {".DS_Store", "__pycache__", ".env", ".antigravity-anchors"}
         private_key = re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{100,}")

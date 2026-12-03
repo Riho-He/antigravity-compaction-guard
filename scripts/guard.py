@@ -993,6 +993,22 @@ def run_self_check():
                 b_mode = os.lstat(_anchor.bindings_dir_path()).st_mode & 0o777
                 checks["posix_dir_0700"] = st_mode == 0o700 and b_mode == 0o700
                 checks["posix_file_0600"] = f_mode == 0o600
+            elif os.name == "nt":
+                sf = state_path_for(resolve_session_key(p2))
+                safe_file, _ = _anchor.is_safe_private_file(sf)
+                lock_ok = False
+                with _anchor.file_lock(
+                    os.path.join(aroot, ".selfcheck.lock"), timeout_sec=0.5
+                ):
+                    lock_ok = True
+                checks["windows_private_store"] = bool(
+                    safe_file
+                    and os.path.isdir(state_dir_path())
+                    and os.path.isdir(_anchor.bindings_dir_path())
+                    and not os.path.islink(state_dir_path())
+                    and not os.path.islink(sf)
+                )
+                checks["windows_file_lock"] = lock_ok
             else:
                 checks["posix_perms"] = "skipped_non_posix"
         finally:

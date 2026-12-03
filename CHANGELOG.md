@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- Added native Windows (`os.name == "nt"`) support while keeping the strict POSIX `dir_fd` / `O_NOFOLLOW` / `0700` / `0600` / `fcntl.flock` security path completely unchanged on macOS and Linux.
+- Implemented Windows private storage and locking in `scripts/private_store.py` using `msvcrt.locking` (non-blocking retry loop with offset-0 unlock before close), ancestor/leaf symlink and NTFS reparse-point checks (`FILE_ATTRIBUTE_REPARSE_POINT`), binary-safe atomic writes (`os.replace` with sharing-violation retry and `os.link` exclusive creation), and Windows-safe rotation in `scripts/telemetry.py`.
+- Updated `scripts/policy.py`, `scripts/registry.py`, `scripts/delivery.py`, `scripts/handoff_session.py`, `scripts/hook_cache.py`, `scripts/guard.py`, and CLI entry points for Windows platform diagnostics, `subprocess.list2cmdline` command formatting, UTF-8 stdio handling, fast-path support, and Windows `--self-check` verification (`windows_private_store` and `windows_file_lock`).
+- Added cross-platform mocked Windows backend tests (`tests/test_windows_backend.py`), official Antigravity Marketplace manifest & skill contract tests in `tests/test_architecture_and_docs.py`, a Marketplace submission checklist (`docs/MARKETPLACE_SUBMISSION.md`), PowerShell install instructions in `README.md` / `README.zh-CN.md`, and `windows-latest` to the GitHub Actions CI matrix (`ubuntu-24.04`, `macos-latest`, `windows-latest` × Python `3.9`, `3.11`, `3.13`).
+- Fixed sandbox `EPERM`/`EACCES` misclassification on the private anchor store: `private_store.is_permission_denied()` strictly separates OS permission denial from `UnsafePath` policy checks; `policy.load_policy()` records `store_access_denied=True` and `store_permission_denied` while remaining fail-safe; `handoff_session.py` (`relay`, `recover`, `abandon-draft`, `status`) and `anchor.py` (`read-ref`, `read`, `write`, `list`, `prune`, `migrate`, `secure-root`) surface `SANDBOX_BLOCKED` (exit code `3`) with diagnostics instead of `AUTOMATION_DISABLED` or `invalid_reference`.
+
 ## 1.5.1
 
 - Upgraded `plugin.json` for Antigravity Marketplace discovery with `logo` (`assets/logo.svg`), `author`, `homepage`, `repository`, and keyword-rich `description` covering compaction, TTFT latency, KV-cache, handoff, context, token cost, and local benchmarking.

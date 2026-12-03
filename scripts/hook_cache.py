@@ -83,7 +83,7 @@ def _workspace(payload):
 
 def profile(payload):
     """Only payload fields used by an unbound PreInvocation enter the decision."""
-    if os.name != "posix" or any(
+    if os.name not in ("posix", "nt") or any(
         os.environ.get(k) == "1"
         for k in ("COMPACTION_GUARD_DEBUG", "COMPACTION_GUARD_RECORD_HOOK_EVENTS")
     ):
@@ -155,7 +155,10 @@ def settled_proof(payload, state, pol, *, readable, has_relay):
 
 
 def _same_file(path, state):
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    fd = os.open(
+        path,
+        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0),
+    )
     try:
         current = os.fstat(fd)
         return stat.S_ISREG(current.st_mode) and (

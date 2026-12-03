@@ -1,6 +1,7 @@
 """Observe only the structured, explicitly enabled Hook boundary fields."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -78,7 +79,8 @@ class BoundaryCollectionTest(unittest.TestCase):
                 )
             )
             self.assertNotIn("PRIVATE_TEXT_MARKER", files[0].read_text())
-            self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
             result = run_child(
                 [
                     sys.executable,

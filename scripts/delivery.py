@@ -5,6 +5,7 @@ import json
 import private_store
 import re
 import shlex
+import subprocess
 import time
 
 import anchor
@@ -28,6 +29,12 @@ MAX_OFFERS = 3
 MIN_OFFER_INTERVAL = 60
 
 
+def _format_command(command):
+    if os.name == "nt":
+        return subprocess.list2cmdline(command)
+    return shlex.join(command)
+
+
 def reference_text(digest, workspace_path, target_cid=None):
     if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise ValueError("Invalid reference")
@@ -42,7 +49,7 @@ def reference_text(digest, workspace_path, target_cid=None):
     ]
     if target_cid:
         command.extend(("--target-cid", target_cid))
-    return "Compaction Guard · 如需读取历史资料，请运行：\n" + shlex.join(command)
+    return "Compaction Guard · 如需读取历史资料，请运行：\n" + _format_command(command)
 
 
 def binding_is_active(record):

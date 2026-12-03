@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Riho-He/antigravity-compaction-guard/ci.yml?style=flat-square&label=CI)](https://github.com/Riho-He/antigravity-compaction-guard/actions)
 [![Stars](https://img.shields.io/github/stars/Riho-He/antigravity-compaction-guard?style=flat-square&color=f59e0b)](https://github.com/Riho-He/antigravity-compaction-guard/stargazers)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20stdlib%20only-0ea5e9?style=flat-square)
-![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-475569?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-475569?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)
 
 [Install in 10s](#installation) · [Self-Benchmark in 60s](#benchmark-on-your-own-logs-in-60-seconds-read-only) · [Real-Log Proof](#proof-from-real-logs-not-toy-demos) · [CLI & Policy Reference](docs/REFERENCE.md)
@@ -37,7 +37,7 @@
 
 ## Installation
 
-**Prerequisites:** Antigravity Desktop (live-verified on `2.37.0`), macOS or Linux (POSIX), Python `3.9+` (standard library only — zero `pip install`).
+**Prerequisites:** Antigravity Desktop (live-verified on `2.37.0`), macOS, Linux, or Windows, Python `3.9+` (standard library only — zero `pip install`).
 
 ### Option 1 — Paste 1 Sentence into Antigravity (Fastest)
 
@@ -47,8 +47,16 @@ Clone https://github.com/Riho-He/antigravity-compaction-guard into ~/.gemini/con
 
 ### Option 2 — 1-Line Terminal Install
 
+**macOS / Linux:**
+
 ```sh
 git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git ~/.gemini/config/plugins/compaction-guard && python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check
+```
+
+**Windows (PowerShell):**
+
+```powershell
+git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git "$HOME\.gemini\config\plugins\compaction-guard"; python -B "$HOME\.gemini\config\plugins\compaction-guard\scripts\guard.py" --self-check
 ```
 
 Then open **Customizations → Installed** in Antigravity, enable **Compaction Guard**, and start a new chat. To trial inside a single repository first, install into `<workspace>/.agents/plugins/compaction-guard` instead. See [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) for the five-minute desktop check ([Antigravity plugin docs](https://antigravity.google/docs/plugins) · [Hook contract](https://antigravity.google/docs/build-plugins)).
@@ -56,7 +64,7 @@ Then open **Customizations → Installed** in Antigravity, enable **Compaction G
 <details>
 <summary><strong>Advanced: Verified Atomic Install from Release ZIP / Local Checkout (CI-Tested)</strong></summary>
 
-For upgrades, close Antigravity, back up `~/.antigravity-anchors`, run the keep-history uninstall below, and then install the new version. This atomic script refuses to overwrite an existing directory and verifies `plugin.json` (`1.5.1`). Run from the extracted `v1.5.1.zip` or cloned repository directory (or set `RELEASE_DIR` to its absolute path):
+For upgrades, close Antigravity, back up `~/.antigravity-anchors`, run the keep-history uninstall below, and then install the new version. This atomic script refuses to overwrite an existing directory and verifies `plugin.json` (`1.6.0`). Run from the extracted `v1.6.0.zip` or cloned repository directory (or set `RELEASE_DIR` to its absolute path):
 
 <!-- run: install -->
 ```sh
@@ -64,7 +72,7 @@ For upgrades, close Antigravity, back up `~/.antigravity-anchors`, run the keep-
   set -eu
   src=${RELEASE_DIR:-"$PWD"}
   plugin="$HOME/.gemini/config/plugins/compaction-guard"
-  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.1") else "Expected Compaction Guard 1.5.1")' "$src/plugin.json"
+  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.6.0") else "Expected Compaction Guard 1.6.0")' "$src/plugin.json"
   if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
   mkdir -p "$HOME/.gemini/config/plugins"
   stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
@@ -75,7 +83,7 @@ For upgrades, close Antigravity, back up `~/.antigravity-anchors`, run the keep-
 )
 ```
 
-Verify the install (expects `"version": "1.5.1"` and `"ok": true`):
+Verify the install (expects `"version": "1.6.0"` and `"ok": true`):
 
 <!-- run: verify -->
 ```sh
@@ -276,7 +284,7 @@ stateDiagram-v2
 
 ## Configuration & Privacy
 
-Private state defaults to `~/.antigravity-anchors` (`0700` directories, `0600` files). Optional overrides go in `~/.antigravity-anchors/policy.json`:
+Private state defaults to `~/.antigravity-anchors` (`0700` directories / `0600` files on POSIX; NTFS user-profile private directory with reparse-point rejection and `msvcrt` locking on Windows). Optional overrides go in `~/.antigravity-anchors/policy.json`:
 
 | Key | Default | Description |
 | --- | ---: | --- |
@@ -353,15 +361,15 @@ From the repository root:
 # Check generated CLI & policy reference
 python3 -B -W default tools/generate_reference.py --check
 
-# Run full test suite (118 tests, including real loopback HTTP & cleanroom install/uninstall)
+# Run full test suite (including real loopback HTTP, mocked Windows backend & cleanroom install/uninstall)
 COMPACTION_GUARD_REQUIRE_HTTP=1 python3 -B -W default -m unittest discover -s tests -v
 
 # Build deterministic release ZIP outside the source tree
-python3 -B tools/build_release.py ../v1.5.1.zip
+python3 -B tools/build_release.py ../v1.6.0.zip
 ```
 
-- **Battle-tested**: `118/118` tests and `8/8` self-checks passing with zero warnings; CI matrix covers `ubuntu-24.04` and `macos-latest` across Python `3.9`, `3.11`, and `3.13` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
-- **Live desktop verified**: All five real-host desktop checks passed on **Antigravity Desktop `2.37.0`** (`macOS 27.2 arm64`) — see [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) and [CHANGELOG.md](CHANGELOG.md).
+- **Battle-tested**: Full unit test suite and `8/8` self-checks passing with zero warnings; CI matrix covers `ubuntu-24.04`, `macos-latest`, and `windows-latest` across Python `3.9`, `3.11`, and `3.13` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+- **Live desktop verified**: All five real-host desktop checks passed on **Antigravity Desktop `2.37.0`** (`macOS 27.2 arm64`) — see [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md), [docs/MARKETPLACE_SUBMISSION.md](docs/MARKETPLACE_SUBMISSION.md), and [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

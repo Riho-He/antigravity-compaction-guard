@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from child_runtime import child_environment, run_child
+from child_runtime import child_environment, run_child, split_shell_command
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -58,7 +58,7 @@ class DeliveryBoundaries(unittest.TestCase):
         )
         anchor.write_binding(cid, dict(record, **extra))
 
-    def cli(self, args, *, cwd=None, payload=None, env=None):
+    def cli(self, args, *, cwd=None, payload=None, env=None, shell=False):
         result = run_child(
             args,
             cwd=cwd or self.other,
@@ -67,6 +67,7 @@ class DeliveryBoundaries(unittest.TestCase):
             input=json.dumps(payload) if payload is not None else None,
             capture_output=True,
             timeout=10,
+            shell=shell,
         )
         self.assertEqual(result.stderr, "", result.stderr)
         return result.returncode, json.loads(result.stdout)
@@ -117,15 +118,21 @@ class DeliveryBoundaries(unittest.TestCase):
         self.assertEqual(anchor.load_binding("left")["delivery_state"], "offered")
         # Use the exact shell-escaped command from an unrelated cwd.
         shell_command = repeated.splitlines()[-1]
-        self.assertTrue(os.path.isabs(shlex.split(shell_command)[2]))
-        code, read = self.cli(["/bin/sh", "-c", shell_command])
+        self.assertTrue(os.path.isabs(split_shell_command(shell_command)[2]))
+        if os.name == "nt":
+            code, read = self.cli(shell_command, shell=True)
+        else:
+            code, read = self.cli(["/bin/sh", "-c", shell_command])
         self.assertEqual(code, 0)
         self.assertTrue(read["acknowledged"])
         self.assertIn("synthetic 5", read["body"])
         self.assertEqual(anchor.load_binding("left")["delivery_state"], "acknowledged")
         self.assertIsNone(anchor.load_binding("right").get("acknowledged_at"))
         first_ack = anchor.load_binding("left")["acknowledged_at"]
-        self.assertTrue(self.cli(["/bin/sh", "-c", shell_command])[1]["acknowledged"])
+        if os.name == "nt":
+            self.assertTrue(self.cli(shell_command, shell=True)[1]["acknowledged"])
+        else:
+            self.assertTrue(self.cli(["/bin/sh", "-c", shell_command])[1]["acknowledged"])
         self.assertEqual(first_ack, anchor.load_binding("left")["acknowledged_at"])
         self.assertEqual(self.hook("left", 3600), [])
         self.assertEqual(len(self.hook("right", 0)), 1)
@@ -135,7 +142,7 @@ class DeliveryBoundaries(unittest.TestCase):
     ):
         self.bind("closed")
         (message,) = self.hook("closed", 0)
-        command = shlex.split(message.splitlines()[-1])
+        command = split_shell_command(message.splitlines()[-1])
         read_end, write_end = os.pipe()
         os.close(read_end)
         with os.fdopen(write_end, "wb") as out:

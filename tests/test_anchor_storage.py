@@ -1,5 +1,8 @@
 """Release regressions for anchor revision safety, privacy and explicit maintenance."""
 
+import contextlib
+import errno
+import io
 import json
 import os
 from pathlib import Path
@@ -13,7 +16,9 @@ from unittest import mock
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import anchor  # noqa: E402 (testing an unpacked script package)
+import guard  # noqa: E402
 import private_store  # noqa: E402
+import registry  # noqa: E402
 
 
 def note(final="review"):
@@ -226,14 +231,29 @@ class AnchorStorageTests(unittest.TestCase):
         )
         # A parent relay creates/attaches under a shared lease. Competing maintenance sees the final binding.
         # first contention, second acquisition after reference publication
-        probe = (
-            "import fcntl,json,os,sys,anchor\n"
-            "fd=os.open(os.path.join(os.environ['COMPACTION_GUARD_ANCHOR_ROOT'],'.maintenance.lock'),os.O_RDWR)\n"
-            "try:\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB); print('entered early',flush=True)\n"
-            "except BlockingIOError:\n print('contended',flush=True)\n"
-            "finally:\n os.close(fd)\n"
-            "print(json.dumps(anchor.prune_snapshot(sys.argv[1],sys.argv[2],apply=True)))"
-        )
+        if os.name == "nt":
+            probe = (
+                "import json,msvcrt,os,sys,anchor\n"
+                "fd=os.open(os.path.join(os.environ['COMPACTION_GUARD_ANCHOR_ROOT'],'.maintenance.lock'),os.O_RDWR|getattr(os,'O_BINARY',0))\n"
+                "try:\n"
+                " os.lseek(fd,0,os.SEEK_SET)\n"
+                " msvcrt.locking(fd,msvcrt.LK_NBLCK,1)\n"
+                " os.lseek(fd,0,os.SEEK_SET)\n"
+                " msvcrt.locking(fd,msvcrt.LK_UNLCK,1)\n"
+                " print('entered early',flush=True)\n"
+                "except OSError:\n print('contended',flush=True)\n"
+                "finally:\n os.close(fd)\n"
+                "print(json.dumps(anchor.prune_snapshot(sys.argv[1],sys.argv[2],apply=True)))"
+            )
+        else:
+            probe = (
+                "import fcntl,json,os,sys,anchor\n"
+                "fd=os.open(os.path.join(os.environ['COMPACTION_GUARD_ANCHOR_ROOT'],'.maintenance.lock'),os.O_RDWR)\n"
+                "try:\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB); print('entered early',flush=True)\n"
+                "except BlockingIOError:\n print('contended',flush=True)\n"
+                "finally:\n os.close(fd)\n"
+                "print(json.dumps(anchor.prune_snapshot(sys.argv[1],sys.argv[2],apply=True)))"
+            )
         with anchor.maintenance():
             child = subprocess.Popen(
                 [sys.executable, "-B", "-c", probe, ws, old["digest"]],
@@ -272,6 +292,17 @@ class AnchorStorageTests(unittest.TestCase):
             anchor.write_binding("late", {"task": "default", "digest": old["digest"]})
 
     def test_private_modes_upgrade_and_lock_metadata(self):
+        if os.name != "posix":
+            saved = anchor.write_anchor(str(self.ws), note())
+            res = self.cli("secure-root", "--apply")[1]
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["action"], "already_private")
+            self.assertEqual(res["mode"], "ntfs_user_profile")
+            lock = self.root / ".lock-unit"
+            with anchor.file_lock(str(lock)):
+                pass
+            self.assertIn("review", private_store.read_private_text(saved["anchor_path"], 6500))
+            return
         self.root.chmod(0o755)
         with self.assertRaises(PermissionError):
             anchor.write_anchor(str(self.ws), note())
@@ -302,6 +333,80 @@ class AnchorStorageTests(unittest.TestCase):
         linked.symlink_to(path.parent, target_is_directory=True)
         with self.assertRaises(OSError):
             private_store.read_private_text(str(linked / path.name), 6500)
+
+    def test_sandbox_eperm_propagates_as_sandbox_blocked_while_unsafe_path_stays_distinct(self):
+        saved = anchor.write_anchor(str(self.ws), note("sandbox"))
+        digest = saved["digest"]
+        script = str(SCRIPTS / "anchor.py")
+
+        def run_anchor_cli(*args):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.object(sys, "argv", [script, *args]))
+                stream = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                code = anchor.main()
+            return code, json.loads(stream.getvalue())
+
+        # 1. read_reference re-raises EPERM -> anchor.py read-ref exits 3 with SANDBOX_BLOCKED
+        with mock.patch.object(
+            private_store, "read_bytes_stat", side_effect=PermissionError(errno.EPERM, "Operation not permitted")
+        ):
+            with self.assertRaises(PermissionError):
+                anchor.read_reference(digest)
+            rc, out = run_anchor_cli("read-ref", digest, "--workspace", str(self.ws))
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+        self.assertEqual(out["hint"], registry.ERRORS["SANDBOX_BLOCKED"])
+
+        # 2. UnsafePath in read_reference still returns invalid_reference (not SANDBOX_BLOCKED)
+        with mock.patch.object(
+            private_store, "read_bytes_stat", side_effect=private_store.UnsafePath("symlink")
+        ):
+            ref = anchor.read_reference(digest)
+        self.assertFalse(ref["ok"])
+        self.assertEqual(ref["status"], "invalid_reference")
+
+        # 3. reference_for_current propagates EPERM on base os.lstat and read_bytes_stat -> exit 3
+        real_lstat = os.lstat
+
+        def deny_base_lstat(p, *args, **kwargs):
+            if os.path.abspath(os.fspath(p)) == os.path.abspath(str(self.root)):
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            return real_lstat(p, *args, **kwargs)
+
+        with mock.patch.object(os, "lstat", side_effect=deny_base_lstat):
+            with self.assertRaises(PermissionError):
+                anchor.reference_for_current(str(self.ws))
+            rc, out = run_anchor_cli("read", "--workspace", str(self.ws))
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+
+        with mock.patch.object(
+            private_store, "read_bytes_stat", side_effect=PermissionError(errno.EACCES, "Permission denied")
+        ):
+            with self.assertRaises(PermissionError):
+                anchor.reference_for_current(str(self.ws))
+            rc, out = run_anchor_cli("read", "--workspace", str(self.ws))
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+
+        # 4. UnsafePath on anchor.py write/list stays PRIVATE_STORE_UNAVAILABLE (exit 1)
+        with mock.patch.object(
+            private_store, "directory_fd", side_effect=private_store.UnsafePath("insecure_permissions")
+        ):
+            rc, out = run_anchor_cli("list", "--workspace", str(self.ws))
+        self.assertEqual(rc, 1)
+        self.assertEqual(out["error_code"], "PRIVATE_STORE_UNAVAILABLE")
+
+        # 5. Hook side still fails open on EPERM
+        with mock.patch.object(
+            private_store, "read_bytes_stat", side_effect=PermissionError(errno.EPERM, "Operation not permitted")
+        ):
+            self.assertEqual(
+                guard.handle_session_start(
+                    {"conversationId": "hook-eperm", "workspacePaths": [str(self.ws)], "nowEpoch": 100}
+                ),
+                {},
+            )
 
 
 if __name__ == "__main__":

@@ -395,16 +395,23 @@ class BenchmarkRegression(unittest.TestCase):
 
             # Refuses to write through a symlink
             link = root / "linked.svg"
-            link.symlink_to(svg_path)
-            with mock.patch.dict(os.environ, env, clear=True):
-                with self.assertRaises(ValueError):
-                    bench.cmd_analyze(
-                        argparse.Namespace(
-                            brain_dir=str(root / "brain"),
-                            cids=[secret_cid],
-                            card_svg=str(link),
+            symlink_created = False
+            try:
+                link.symlink_to(svg_path)
+                symlink_created = True
+            except OSError:
+                if os.name != "nt":
+                    raise
+            if symlink_created:
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(ValueError):
+                        bench.cmd_analyze(
+                            argparse.Namespace(
+                                brain_dir=str(root / "brain"),
+                                cids=[secret_cid],
+                                card_svg=str(link),
+                            )
                         )
-                    )
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 import argparse
 from dataclasses import dataclass, replace
 import shlex
+import subprocess
 import relay_core
 import json
 import os
@@ -15,6 +16,8 @@ import anchor
 import delivery
 import guard
 import policy
+import private_store
+import registry
 import relay_outbox
 from relay_outbox import commit as _journal
 from conversation_service import (
@@ -771,10 +774,23 @@ def _request_context(request, project_id, ls_address, csrf_token, root, now_epoc
         snapshot["tier"],
         snapshot["host_version"],
     )
+    if pol.get("store_access_denied"):
+        raise relay_core.InvalidRequest(
+            "SANDBOX_BLOCKED",
+            safe_mode=True,
+            policy_diagnostics=pol["policy_diagnostics"],
+            hint=registry.ERRORS["SANDBOX_BLOCKED"],
+        )
     if request.automatic and (
         not pol["auto_relay"]
         or (request.mode == "continue" and not pol["auto_continue"])
     ):
+        if pol.get("safe_mode"):
+            raise relay_core.InvalidRequest(
+                "AUTOMATION_DISABLED",
+                safe_mode=True,
+                policy_diagnostics=pol["policy_diagnostics"],
+            )
         raise relay_core.InvalidRequest("AUTOMATION_DISABLED")
     if snapshot["workspace_id"] and snapshot["workspace_id"] != ws["workspace_id"]:
         raise relay_core.InvalidRequest("TARGET_MISMATCH")
@@ -1191,10 +1207,12 @@ def execute_relay(
         )
         return _execute_plan(ctx)
     except relay_core.InvalidRequest as exc:
-        return _failure(exc.code)
+        return _failure(exc.code, **exc.details)
     except TimeoutError:
         return _failure("STORE_BUSY")
-    except OSError:
+    except OSError as exc:
+        if private_store.is_permission_denied(exc):
+            return _failure("SANDBOX_BLOCKED", hint=registry.ERRORS["SANDBOX_BLOCKED"])
         return _failure("STORE_UNAVAILABLE")
     except (ValueError, TypeError, KeyError, RecursionError):
         return _failure("INVALID_INPUT_OR_RECORD")
@@ -1232,9 +1250,11 @@ def _operation_detail(record, ws, source):
         command = script + ["recover"] + options
         if phase == "prepared" and record.get("mode") == "continue":
             command += ["--continue-prompt-file", "instruction.txt"]
-        commands["recover"] = shlex.join(command)
+        format_cmd = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        commands["recover"] = format_cmd(command)
     if relay_core.may_abandon(phase):
-        commands["abandon_draft"] = shlex.join(script + ["abandon-draft"] + options)
+        format_cmd = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        commands["abandon_draft"] = format_cmd(script + ["abandon-draft"] + options)
     return {
         "phase": phase,
         "operation_id": operation_id,
@@ -1254,10 +1274,25 @@ def _recover_prepared(record, ws, root, rpc, instruction):
         snap["tier"],
         snap["host_version"],
     )
+    if pol.get("store_access_denied"):
+        return _failure(
+            "SANDBOX_BLOCKED",
+            record,
+            safe_mode=True,
+            policy_diagnostics=pol["policy_diagnostics"],
+            hint=registry.ERRORS["SANDBOX_BLOCKED"],
+        )
     if record.get("automatic") and (
         not pol["auto_relay"]
         or (record["mode"] == "continue" and not pol["auto_continue"])
     ):
+        if pol.get("safe_mode"):
+            return _failure(
+                "AUTOMATION_DISABLED",
+                record,
+                safe_mode=True,
+                policy_diagnostics=pol["policy_diagnostics"],
+            )
         return _failure("AUTOMATION_DISABLED", record)
     clean = anchor.redact_secrets(instruction)[0].strip()
     if record["mode"] == "continue":
@@ -1431,10 +1466,14 @@ def manage_operation(
                 instruction,
             )
     except relay_core.InvalidRequest as exc:
-        return _failure(exc.code)
+        return _failure(exc.code, **exc.details)
     except TimeoutError:
         return _failure("STORE_BUSY")
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError as exc:
+        if private_store.is_permission_denied(exc):
+            return _failure("SANDBOX_BLOCKED", hint=registry.ERRORS["SANDBOX_BLOCKED"])
+        return _failure("INVALID_INPUT_OR_RECORD")
+    except (ValueError, KeyError, TypeError):
         return _failure("INVALID_INPUT_OR_RECORD")
 
 
@@ -1448,9 +1487,21 @@ def execute_status(workspace_path, source_cid="", detail=False):
     pol = policy.effective_policy(
         policy.load_policy(), snap["model"], snap["tier"], snap["host_version"]
     )
-    incoming = anchor.load_binding(source) if source else None
-    outgoing = anchor.load_relay_record(source) if source else None
-    op = relay_outbox.load(source, anchor.anchor_root_dir()) if source else None
+    if pol.get("store_access_denied"):
+        return _failure(
+            "SANDBOX_BLOCKED",
+            safe_mode=True,
+            policy_diagnostics=pol["policy_diagnostics"],
+            hint=registry.ERRORS["SANDBOX_BLOCKED"],
+        )
+    try:
+        incoming = anchor.load_binding(source) if source else None
+        outgoing = anchor.load_relay_record(source) if source else None
+        op = relay_outbox.load(source, anchor.anchor_root_dir()) if source else None
+    except OSError as exc:
+        if private_store.is_permission_denied(exc):
+            return _failure("SANDBOX_BLOCKED", hint=registry.ERRORS["SANDBOX_BLOCKED"])
+        raise
 
     if (
         not ws
@@ -1567,6 +1618,13 @@ def main():
                 help="Re-supply the authorized instruction for a prepared continuation.",
             )
     args = vars(cli.parse_args())
+    if os.name == "nt":
+        for _stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8")
+                except Exception:
+                    pass
     unsupported = policy.platform_diagnostic()
     if unsupported:
         print(json.dumps(unsupported))
@@ -1585,8 +1643,11 @@ def main():
                 args.pop("continue_prompt_file"), args["continue_prompt"]
             )
             res = execute_relay(workspace_path=ws, anchor_markdown=content, **args)
-    except (OSError, ValueError, TypeError):
-        res = _failure("INVALID_INPUT_OR_RECORD")
+    except (OSError, ValueError, TypeError) as exc:
+        if private_store.is_permission_denied(exc):
+            res = _failure("SANDBOX_BLOCKED", hint=registry.ERRORS["SANDBOX_BLOCKED"])
+        else:
+            res = _failure("INVALID_INPUT_OR_RECORD")
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res.get("conflict"):
         return 2

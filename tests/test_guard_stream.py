@@ -1,5 +1,6 @@
 """Regression tests for v1.4 streaming, storage, hook delivery and bounded alerts."""
 
+import contextlib
 import io
 import json
 import os
@@ -173,15 +174,23 @@ class StreamAndStateTests(unittest.TestCase):
         blob = state_path.read_text()
         self.assertNotIn(str(self.root), blob)
         self.assertNotIn(text, blob)
-        self.assertEqual(state_path.stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual(state_path.stat().st_mode & 0o777, 0o600)
         self.assertTrue(guard.load_state(self.key)[1])
-        with (
-            mock.patch.object(os, "replace", wraps=os.replace) as replaces,
-            mock.patch.object(os, "fchmod", wraps=os.fchmod) as modes,
-        ):
+        with contextlib.ExitStack() as stack:
+            replaces = stack.enter_context(
+                mock.patch.object(os, "replace", wraps=os.replace)
+            )
+            modes = (
+                stack.enter_context(mock.patch.object(os, "fchmod", wraps=os.fchmod))
+                if hasattr(os, "fchmod")
+                else None
+            )
             for _ in range(100):
                 self.assertEqual(guard.handle_pre_invocation(self.req), {})
-            self.assertEqual((replaces.call_count, modes.call_count), (0, 0))
+            self.assertEqual(replaces.call_count, 0)
+            if modes is not None:
+                self.assertEqual(modes.call_count, 0)
 
     def test_state_gc_only_owned_records_keeps_lock_inode_and_generic_directory_mode(
         self,
@@ -220,7 +229,8 @@ class StreamAndStateTests(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertTrue(unknown.exists())
         self.assertTrue(foreign.exists())
-        self.assertEqual(parent.stat().st_mode & 0o777, 0o755)
+        if os.name == "posix":
+            self.assertEqual(parent.stat().st_mode & 0o777, 0o755)
         self.assertEqual(lock_path.stat().st_ino, inode)
 
     def test_model_switch_correlates_sources_and_active_choice_controls_profile(self):
@@ -255,7 +265,10 @@ class StreamAndStateTests(unittest.TestCase):
         )
 
     def test_non_regular_transcript_fails_open(self):
-        os.mkfifo(self.path)
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.path)
+        else:
+            self.path.mkdir()
         self.assertFalse(
             guard.update_from_transcript(str(self.path), guard.fresh_state())[1]
         )

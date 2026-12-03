@@ -2,7 +2,7 @@
 """
 Unified anchor resolver, lineage binding store, pre-write secret redactor,
 section-budgeted trimmer, and revision-locked private storage for
-Compaction Guard v1.5.1.
+Compaction Guard v1.6.0.
 
 Both `SessionStart`/`PreInvocation` hooks and the `/handoff` + auto-relay CLI
 route through this module so workspace isolation, lineage binding, permissions,
@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 
 import policy as _policy
+import registry as _registry
 
 import private_store as store
 from anchor_core import (
@@ -806,7 +807,11 @@ def read_reference(digest, root=None):
         }
     except FileNotFoundError:
         return {"ok": False, "status": "missing"}
-    except (KeyError, OSError, ValueError):
+    except OSError as exc:
+        if store.is_permission_denied(exc):
+            raise
+        return {"ok": False, "status": "invalid_reference"}
+    except (KeyError, ValueError):
         return {"ok": False, "status": "invalid_reference"}
 
 
@@ -1048,18 +1053,24 @@ def reference_for_current(
     if not ws:
         return {"ok": False, "status": "no_workspace"}
     base = root or anchor_root_dir()
-    if not os.path.lexists(base):
+    try:
+        os.lstat(base)
+    except (FileNotFoundError, NotADirectoryError):
         return {"ok": False, "status": "missing"}
     key = _existing_task_key(ws, task, root)
     path = anchor_path_for(ws, key, root)
-    if not os.path.lexists(path):
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
         return {"ok": False, "status": "missing"}
     with maintenance(root):
         key = _existing_task_key(ws, task, root)
         path = anchor_path_for(ws, key, root)
         try:
             # Unbound new sessions should not allocate any private state.
-            if not os.path.lexists(path):
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
                 return {"ok": False, "status": "missing"}
             with file_lock(_task_lock(ws, key, root)):
                 data, st = store.read_bytes_stat(path, _limits()[0])
@@ -1145,7 +1156,11 @@ def reference_for_current(
             return {"ok": False, "status": "oversized_pointer"}
         except store.UnsafePath as exc:
             return {"ok": False, "status": "unsafe_" + exc.reason}
-        except (OSError, ValueError):
+        except OSError as exc:
+            if store.is_permission_denied(exc):
+                raise
+            return {"ok": False, "status": "invalid_anchor"}
+        except ValueError:
             return {"ok": False, "status": "invalid_anchor"}
 
 
@@ -1610,6 +1625,13 @@ def main():
         "secure-root", help="Preview or apply a private mode to a recognized v1.3 store"
     ).add_argument("--apply", action="store_true")
     args = ap.parse_args()
+    if os.name == "nt":
+        for _stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8")
+                except Exception:
+                    pass
     try:
         diagnostic = _policy.platform_diagnostic()
         if diagnostic:
@@ -1657,18 +1679,31 @@ def main():
             )
             res.pop("sanitized_body", None)
     except (ValueError, OSError) as exc:
-        code = (
-            "INVALID_INPUT"
-            if isinstance(exc, ValueError)
-            else "PRIVATE_STORE_UNAVAILABLE"
-        )
-        res = {"ok": False, "error_code": code}
-        if isinstance(exc, store.UnsafePath) and exc.reason == "insecure_permissions":
-            res["hint"] = (
-                "For a v1.3 root, inspect with anchor.py secure-root. Existing anchor files must be private (0600)."
+        if store.is_permission_denied(exc):
+            res = {
+                "ok": False,
+                "error_code": "SANDBOX_BLOCKED",
+                "hint": _registry.ERRORS["SANDBOX_BLOCKED"],
+            }
+        else:
+            code = (
+                "INVALID_INPUT"
+                if isinstance(exc, ValueError)
+                else "PRIVATE_STORE_UNAVAILABLE"
             )
+            res = {"ok": False, "error_code": code}
+            if isinstance(exc, store.UnsafePath) and exc.reason == "insecure_permissions":
+                res["hint"] = (
+                    "For a v1.3 root, inspect with anchor.py secure-root. Existing anchor files must be private (0600)."
+                )
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    return 0 if res.get("ok", True) else (2 if res.get("conflict") else 1)
+    if res.get("ok", True):
+        return 0
+    if res.get("conflict"):
+        return 2
+    if res.get("error_code") == "SANDBOX_BLOCKED":
+        return 3
+    return 1
 
 
 if __name__ == "__main__":

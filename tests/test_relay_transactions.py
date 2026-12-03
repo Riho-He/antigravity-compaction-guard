@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import errno
 import http.client
 import io
 import json
@@ -20,7 +21,10 @@ import anchor  # noqa: E402  (load the exact candidate tree above)
 import delivery  # noqa: E402
 import handoff_session as relay  # noqa: E402
 import policy  # noqa: E402
+import private_store  # noqa: E402
+import registry  # noqa: E402
 import relay_core  # noqa: E402
+import relay_outbox  # noqa: E402
 
 MD = "".join("## %d. Section %d\nFixture work.\n" % (i, i) for i in range(1, 6))
 CLOCK = 1_770_000_000
@@ -604,6 +608,94 @@ class RelayTransactionTests(unittest.TestCase):
                     csrf_token="tok-1",
                 )
         self.assertEqual(ctx.exception.code, "TRANSPORT_UNKNOWN")
+
+    def test_sandbox_eperm_maps_to_sandbox_blocked_and_keeps_unsafe_path_separate(self):
+        script = str(ROOT / "scripts" / "handoff_session.py")
+        scope = ["--workspace", str(self.ws), "--source-cid", "source"]
+        note_file = self.folder / "note.md"
+        note_file.write_text(MD, encoding="utf-8")
+
+        def run_cli(*args):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.object(sys, "argv", [script, *args]))
+                stream = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                code = relay.main()
+            return code, json.loads(stream.getvalue())
+
+        # 1. Automatic relay hitting EPERM on policy.json returns SANDBOX_BLOCKED (exit 3) with diagnostics
+        with mock.patch.object(
+            policy, "_read_file", side_effect=PermissionError(errno.EPERM, "Operation not permitted")
+        ):
+            rc, out = run_cli("relay", *scope, "--mode", "idle", "--automatic", "--anchor-file", str(note_file))
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+        self.assertTrue(out["safe_mode"])
+        self.assertEqual(out["policy_diagnostics"][0]["code"], "store_permission_denied")
+        self.assertEqual(out["hint"], registry.ERRORS["SANDBOX_BLOCKED"])
+
+        # 2. Corrupt policy.json still returns AUTOMATION_DISABLED (exit 1) with safe_mode & diagnostics
+        self.store.mkdir(mode=0o700, exist_ok=True)
+        pf = self.store / "policy.json"
+        pf.write_text("{corrupt", encoding="utf-8")
+        pf.chmod(0o600)
+        rc, out = run_cli("relay", *scope, "--mode", "idle", "--automatic", "--anchor-file", str(note_file))
+        self.assertEqual(rc, 1)
+        self.assertEqual(out["error_code"], "AUTOMATION_DISABLED")
+        self.assertTrue(out["safe_mode"])
+        self.assertTrue(out["policy_diagnostics"])
+        pf.unlink()
+
+        # 3. Manual relay hitting EPERM during storage returns SANDBOX_BLOCKED (exit 3),
+        #    while UnsafePath / generic OSError stays STORE_UNAVAILABLE (exit 1)
+        with mock.patch.object(
+            anchor, "maintenance", side_effect=PermissionError(errno.EACCES, "Permission denied")
+        ):
+            rc, out = run_cli("relay", *scope, "--mode", "idle", "--anchor-file", str(note_file))
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+
+        with mock.patch.object(
+            anchor, "maintenance", side_effect=private_store.UnsafePath("insecure_permissions")
+        ):
+            rc, out = run_cli("relay", *scope, "--mode", "idle", "--anchor-file", str(note_file))
+        self.assertEqual(rc, 1)
+        self.assertEqual(out["error_code"], "STORE_UNAVAILABLE")
+
+        # 4. recover & abandon-draft hitting EPERM return SANDBOX_BLOCKED (exit 3)
+        with mock.patch.object(
+            relay_outbox, "load", side_effect=PermissionError(errno.EPERM, "Operation not permitted")
+        ):
+            rc_rec, out_rec = run_cli("recover", *scope)
+            rc_ab, out_ab = run_cli("abandon-draft", *scope, "--operation-id", "a" * 64)
+            rc_st, out_st = run_cli("status", *scope)
+        self.assertEqual((rc_rec, out_rec["error_code"]), (3, "SANDBOX_BLOCKED"))
+        self.assertEqual((rc_ab, out_ab["error_code"]), (3, "SANDBOX_BLOCKED"))
+        self.assertEqual((rc_st, out_st["error_code"]), (3, "SANDBOX_BLOCKED"))
+
+        # 5. _recover_prepared differentiates store_access_denied vs corrupt policy safe_mode
+        self.offline_prepared()
+        with mock.patch.object(
+            policy, "_read_file", side_effect=PermissionError(errno.EPERM, "Operation not permitted")
+        ):
+            rc, out = run_cli("recover", *scope)
+        self.assertEqual(rc, 3)
+        self.assertEqual(out["error_code"], "SANDBOX_BLOCKED")
+        self.assertTrue(out["safe_mode"])
+        self.assertEqual(out["policy_diagnostics"][0]["code"], "store_permission_denied")
+
+        # Mark the prepared record automatic and corrupt policy.json -> AUTOMATION_DISABLED with diagnostics
+        op_path = self.store / ".operations" / (anchor.session_key_for_cid("source") + ".json")
+        op_doc = json.loads(op_path.read_text(encoding="utf-8"))
+        op_doc["automatic"] = True
+        private_store.atomic_write_private(str(op_path), json.dumps(op_doc))
+        pf.write_text("{corrupt", encoding="utf-8")
+        pf.chmod(0o600)
+        rc, out = run_cli("recover", *scope)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out["error_code"], "AUTOMATION_DISABLED")
+        self.assertTrue(out["safe_mode"])
+        self.assertTrue(out["policy_diagnostics"])
+        pf.unlink()
 
 
 if __name__ == "__main__":

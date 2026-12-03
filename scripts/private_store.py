@@ -1,4 +1,4 @@
-"""POSIX private files. Directory traversal, ownership checks and IO are descriptor-relative."""
+"""Private files. POSIX uses descriptor-relative no-follow I/O and flock; Windows uses reparse checks and msvcrt."""
 
 import contextlib
 import errno
@@ -14,13 +14,31 @@ try:
 except ImportError:
     fcntl = None
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 import policy
+
+_WIN_REPARSE_ATTR = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+_WIN_RETRY_ERRNOS = frozenset({errno.EACCES, errno.EAGAIN, getattr(errno, "EDEADLK", -1)})
+_WIN_SHARING_WINERRORS = frozenset({5, 32, 33})
 
 
 class UnsafePath(PermissionError):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+def is_permission_denied(exc):
+    """True only for OS/sandbox EPERM or EACCES, never for UnsafePath policy checks."""
+    return (
+        isinstance(exc, OSError)
+        and not isinstance(exc, UnsafePath)
+        and exc.errno in (errno.EPERM, errno.EACCES)
+    )
 
 
 class Oversized(ValueError):
@@ -46,8 +64,124 @@ def _private(st, directory=False):
         raise UnsafePath("insecure_permissions")
 
 
+def _is_win_retryable(exc):
+    return (
+        isinstance(exc, (BlockingIOError, PermissionError))
+        or exc.errno in _WIN_RETRY_ERRNOS
+        or getattr(exc, "winerror", None) in _WIN_SHARING_WINERRORS
+    )
+
+
+def _windows_is_reparse_or_link(path, st=None):
+    if os.path.islink(path):
+        return True
+    if st is None:
+        st = os.lstat(path)
+    return stat.S_ISLNK(st.st_mode) or bool(
+        getattr(st, "st_file_attributes", 0) & _WIN_REPARSE_ATTR
+    )
+
+
+def _windows_verify_dir(path, *, create=False):
+    path = _absolute(path)
+    drive, tail = os.path.splitdrive(path)
+    base = (drive + os.sep) if drive else os.sep
+    parts = [part for part in tail.replace("\\", "/").split("/") if part]
+    if not parts:
+        st = os.lstat(base)
+        if _windows_is_reparse_or_link(base, st):
+            raise UnsafePath("symlink")
+        if not stat.S_ISDIR(st.st_mode):
+            raise UnsafePath("not_directory")
+        return path
+    current = base
+    for name in parts:
+        current = os.path.join(current, name)
+        try:
+            st = os.lstat(current)
+        except FileNotFoundError:
+            if not create:
+                raise
+            try:
+                os.mkdir(current, mode=0o700)
+            except FileExistsError:
+                pass
+            st = os.lstat(current)
+        if _windows_is_reparse_or_link(current, st):
+            raise UnsafePath("symlink")
+        if not stat.S_ISDIR(st.st_mode):
+            raise UnsafePath("not_directory")
+    return path
+
+
+def _windows_open_file(parent_dir, name, flags):
+    if (
+        not name
+        or name in (".", "..")
+        or os.sep in name
+        or (os.altsep and os.altsep in name)
+        or "/" in name
+        or "\\" in name
+    ):
+        raise UnsafePath("invalid_name")
+    full = os.path.join(parent_dir, name)
+    try:
+        lst = os.lstat(full)
+    except FileNotFoundError:
+        if not (flags & os.O_CREAT):
+            raise
+    else:
+        if _windows_is_reparse_or_link(full, lst):
+            raise UnsafePath("symlink")
+        if not stat.S_ISREG(lst.st_mode):
+            raise UnsafePath("not_regular")
+    fd = os.open(full, flags | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise UnsafePath("not_regular")
+        after = os.lstat(full)
+        if _windows_is_reparse_or_link(full, after):
+            raise UnsafePath("symlink")
+        if not os.path.samestat(fst, after):
+            raise UnsafePath("file_changed")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _windows_replace(src, dst):
+    for attempt in range(20):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if not _is_win_retryable(exc) or attempt == 19:
+                raise
+            time.sleep(0.005 * min(attempt + 1, 5))
+
+
+def _windows_unlink(path):
+    for attempt in range(15):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if not _is_win_retryable(exc) or attempt == 14:
+                raise
+            time.sleep(0.005 * min(attempt + 1, 4))
+
+
 @contextlib.contextmanager
 def directory_fd(path, *, create=False, inspect_root=False):
+    if os.name == "nt":
+        if msvcrt is None:
+            raise OSError("Private files require msvcrt locking on Windows")
+        yield _windows_verify_dir(path, create=create)
+        return
     if fcntl is None or not hasattr(os, "O_NOFOLLOW"):
         raise OSError("Private files require POSIX directory descriptors and flock")
     path = _absolute(path)
@@ -104,13 +238,34 @@ def _open_file(parent, name, flags):
 
 def open_private_append(parent, name):
     """Open a private regular file relative to a verified directory."""
-    return _open_file(parent, name, os.O_APPEND | os.O_WRONLY | os.O_CREAT)
+    open_fn = _windows_open_file if os.name == "nt" else _open_file
+    return open_fn(parent, name, os.O_APPEND | os.O_WRONLY | os.O_CREAT)
+
+
+def replace_private_in_dir(parent, src_name, dst_name):
+    """Atomically replace dst_name with src_name inside a verified directory."""
+    if os.name == "nt":
+        src = os.path.join(parent, src_name)
+        dst = os.path.join(parent, dst_name)
+        try:
+            st = os.lstat(dst)
+        except FileNotFoundError:
+            pass
+        else:
+            if _windows_is_reparse_or_link(dst, st):
+                raise UnsafePath("symlink")
+            if not stat.S_ISREG(st.st_mode):
+                raise UnsafePath("not_regular")
+        _windows_replace(src, dst)
+        return
+    os.replace(src_name, dst_name, src_dir_fd=parent, dst_dir_fd=parent)
 
 
 def read_bytes_stat(path, limit):
     parent, name = os.path.split(os.path.abspath(path))
+    open_fn = _windows_open_file if os.name == "nt" else _open_file
     with directory_fd(parent) as pd:
-        with os.fdopen(_open_file(pd, name, os.O_RDONLY), "rb") as stream:
+        with os.fdopen(open_fn(pd, name, os.O_RDONLY), "rb") as stream:
             st = os.fstat(stream.fileno())
             if st.st_size > limit:
                 raise Oversized("private file exceeds byte limit")
@@ -128,8 +283,9 @@ def read_private_text(path, limit):
 def is_safe_private_file(path):
     try:
         parent, name = os.path.split(os.path.abspath(path))
+        open_fn = _windows_open_file if os.name == "nt" else _open_file
         with directory_fd(parent) as pd:
-            os.close(_open_file(pd, name, os.O_RDONLY))
+            os.close(open_fn(pd, name, os.O_RDONLY))
         return True, "ok"
     except FileNotFoundError:
         return False, "missing"
@@ -150,6 +306,43 @@ def _fsync_dir(fd):
 
 def atomic_write_private(path, text, *, exclusive=False):
     parent, name = os.path.split(os.path.abspath(path))
+    if os.name == "nt":
+        with directory_fd(parent, create=True) as pd:
+            dest = os.path.join(pd, name)
+            try:
+                target = os.lstat(dest)
+            except FileNotFoundError:
+                pass
+            else:
+                if _windows_is_reparse_or_link(dest, target):
+                    raise UnsafePath("symlink")
+                if not stat.S_ISREG(target.st_mode):
+                    raise UnsafePath("not_regular")
+                if exclusive:
+                    raise FileExistsError(
+                        errno.EEXIST, os.strerror(errno.EEXIST), dest
+                    )
+            temp = os.path.join(pd, ".tmp-" + os.urandom(16).hex())
+            fd = os.open(
+                temp,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0),
+                0o600,
+            )
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(text.encode("utf-8"))
+                    f.flush()
+                    os.fsync(f.fileno())
+                if exclusive:
+                    os.link(temp, dest)
+                else:
+                    _windows_replace(temp, dest)
+            finally:
+                try:
+                    _windows_unlink(temp)
+                except FileNotFoundError:
+                    pass
+        return
     with directory_fd(parent, create=True) as pd:
         if not exclusive:
             try:
@@ -183,6 +376,34 @@ def atomic_write_private(path, text, *, exclusive=False):
 def file_lock(lock_path, timeout_sec=1.5, *, shared=False):
     """Existing locks are neither chmod'ed nor recycled. Timed-out calls fail open in the Hook."""
     parent, name = os.path.split(os.path.abspath(lock_path))
+    if os.name == "nt":
+        with directory_fd(parent, create=True) as pd:
+            fd = _windows_open_file(pd, name, os.O_CREAT | os.O_RDWR)
+            locked = False
+            try:
+                deadline = time.monotonic() + max(0.05, float(timeout_sec))
+                while True:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        locked = True
+                        break
+                    except OSError as exc:
+                        if not _is_win_retryable(exc):
+                            raise
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("private store lock timed out")
+                        time.sleep(0.005)
+                yield
+            finally:
+                if locked:
+                    try:
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass
+                os.close(fd)
+        return
     with directory_fd(parent, create=True) as pd:
         fd = _open_file(pd, name, os.O_CREAT | os.O_RDWR)
         try:
@@ -212,7 +433,7 @@ def reference_lock(root, *, exclusive=False):
     if getattr(local, "pid", None) != os.getpid():
         local.pid = os.getpid()
         local.locks = {}
-    key = _absolute(root)
+    key = os.path.normcase(_absolute(root))
     held = local.locks.get(key)
     if held:
         if exclusive and held != "exclusive":
@@ -220,7 +441,9 @@ def reference_lock(root, *, exclusive=False):
         yield
         return
     with file_lock(
-        os.path.join(key, ".maintenance.lock"), shared=not exclusive, timeout_sec=3.0
+        os.path.join(_absolute(root), ".maintenance.lock"),
+        shared=not exclusive,
+        timeout_sec=3.0,
     ):
         local.locks[key] = "exclusive" if exclusive else "shared"
         try:
@@ -239,6 +462,16 @@ def names_in(path):
 
 def remove_private(path):
     parent, name = os.path.split(os.path.abspath(path))
+    if os.name == "nt":
+        with directory_fd(parent) as pd:
+            full = os.path.join(pd, name)
+            st = os.lstat(full)
+            if _windows_is_reparse_or_link(full, st):
+                raise UnsafePath("symlink")
+            if not stat.S_ISREG(st.st_mode):
+                raise UnsafePath("not_regular")
+            _windows_unlink(full)
+        return
     with directory_fd(parent) as pd:
         fd = _open_file(pd, name, os.O_RDONLY)
         try:
@@ -255,6 +488,10 @@ def remove_private(path):
 def secure_configured_root(*, apply=False):
     """Explicit v1.3 upgrade for an owned, identifiable anchor directory only."""
     path = os.path.abspath(policy.default_anchor_root())
+    if os.name == "nt":
+        with directory_fd(path, inspect_root=True):
+            pass
+        return {"ok": True, "action": "already_private", "mode": "ntfs_user_profile"}
     with directory_fd(path, inspect_root=True) as fd:
         st = os.fstat(fd)
         if st.st_uid != os.getuid() or st.st_mode & 0o022:

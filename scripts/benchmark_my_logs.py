@@ -336,7 +336,8 @@ def isolated_env(td, policy):
             "Effective replay overrides exceed the private policy file limit"
         )
     pf.write_bytes(encoded)
-    os.chmod(pf, 0o600)
+    if os.name == "posix":
+        os.chmod(pf, 0o600)
     env = {
         k: os.environ[k]
         for k in ("PATH", "SystemRoot", "WINDIR", "LANG", "LC_ALL")
@@ -1071,6 +1072,13 @@ def main():
     measured.add_argument("--observations", required=True, metavar="JSONL")
     measured.add_argument("--min-pairs", type=int, default=5)
     args = parser.parse_args()
+    if os.name == "nt":
+        for _stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8")
+                except Exception:
+                    pass
     try:
         if args.cmd == "example":
             print_matrix(example_matrix(), args.matrix_json)

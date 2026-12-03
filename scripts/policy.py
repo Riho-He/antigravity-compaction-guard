@@ -9,7 +9,7 @@ import stat
 
 from registry import RETIRED_SETTINGS, SETTINGS, platform_error
 
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 # This number describes the on-disk scanner state, independently of the plugin version.
 STATE_SCHEMA_VERSION = 4
 REASON_CLIFF = "CONTEXT_CLIFF"
@@ -26,18 +26,25 @@ _MAX_POLICY_BYTES = 16384
 
 
 def platform_diagnostic():
-    if (
-        os.name != "posix"
-        or not hasattr(os, "O_NOFOLLOW")
-        or not hasattr(os, "O_DIRECTORY")
-        or os.open not in os.supports_dir_fd
-    ):
-        return platform_error()
-    try:
-        from fcntl import flock
-    except ImportError:
-        return platform_error()
-    return None if callable(flock) else platform_error()
+    if os.name == "posix":
+        if (
+            not hasattr(os, "O_NOFOLLOW")
+            or not hasattr(os, "O_DIRECTORY")
+            or os.open not in os.supports_dir_fd
+        ):
+            return platform_error()
+        try:
+            from fcntl import flock
+        except ImportError:
+            return platform_error()
+        return None if callable(flock) else platform_error()
+    if os.name == "nt":
+        try:
+            from msvcrt import locking
+        except ImportError:
+            return platform_error()
+        return None if callable(locking) else platform_error()
+    return platform_error()
 
 
 def default_anchor_root():
@@ -114,18 +121,40 @@ def _read_file(path):
     from private_store import directory_fd
 
     directory, name = os.path.split(os.path.abspath(path))
-    with directory_fd(directory) as parent:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode):
+    if os.name == "nt":
+        from private_store import _windows_is_reparse_or_link
+
+        with directory_fd(directory) as parent:
+            full = os.path.join(parent, name)
+            lst = os.lstat(full)
+            if _windows_is_reparse_or_link(full, lst):
+                raise PolicyFileError("Policy file is a symbolic link.")
+            if not stat.S_ISREG(lst.st_mode):
                 raise PolicyFileError("Expected a regular file.")
-            if st.st_uid != os.getuid() or st.st_mode & 0o022:
-                raise PolicyFileError("File ownership or writable permission bits are unsafe.")
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read(_MAX_POLICY_BYTES + 1)
-        finally:
-            os.close(fd)
+            fd = os.open(full, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    raise PolicyFileError("Expected a regular file.")
+                if not os.path.samestat(lst, st):
+                    raise PolicyFileError("Policy file changed during read.")
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    data = stream.read(_MAX_POLICY_BYTES + 1)
+            finally:
+                os.close(fd)
+    else:
+        with directory_fd(directory) as parent:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    raise PolicyFileError("Expected a regular file.")
+                if st.st_uid != os.getuid() or st.st_mode & 0o022:
+                    raise PolicyFileError("File ownership or writable permission bits are unsafe.")
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    data = stream.read(_MAX_POLICY_BYTES + 1)
+            finally:
+                os.close(fd)
     if len(data) > _MAX_POLICY_BYTES:
         raise PolicyFileError("Policy file exceeds 16 KiB.")
     try:
@@ -153,7 +182,14 @@ def _normalize(key, value, setting):
 
 
 def load_policy():
-    pol = dict(DEFAULT_POLICY, model_overrides={}, safe_mode=False, policy_issues=[], policy_diagnostics=[])
+    pol = dict(
+        DEFAULT_POLICY,
+        model_overrides={},
+        safe_mode=False,
+        store_access_denied=False,
+        policy_issues=[],
+        policy_diagnostics=[],
+    )
     path = os.environ.get("COMPACTION_GUARD_POLICY_FILE") or os.path.join(default_anchor_root(), "policy.json")
 
     def diagnose(code, message, hint, *, disable=False):
@@ -165,7 +201,7 @@ def load_policy():
 
     unsupported = platform_diagnostic()
     if unsupported:
-        diagnose("unreadable_policy", unsupported["hint"], "Use a supported POSIX storage backend.", disable=True)
+        diagnose("unreadable_policy", unsupported["hint"], "Use a supported POSIX or Windows storage backend.", disable=True)
         pol["auto_relay"] = pol["auto_continue"] = False
         return pol
     try:
@@ -178,17 +214,29 @@ def load_policy():
         diagnose("unreadable_policy", "Configured policy file is missing.",
                  "Restore the configured file or remove the policy file override.", disable=True)
     except (OSError, ValueError, RecursionError) as exc:
+        from private_store import is_permission_denied
+
         raw = {}
-        if isinstance(exc, PolicyFileError):
-            reason = str(exc)
-        elif isinstance(exc, OSError) and exc.errno == errno.ELOOP:
-            reason = "Policy file is a symbolic link."
-        elif isinstance(exc, OSError):
-            reason = "Policy read failed (" + errno.errorcode.get(exc.errno, "IO") + ")."
+        if is_permission_denied(exc):
+            pol["store_access_denied"] = True
+            code_name = errno.errorcode.get(exc.errno, "EPERM")
+            diagnose(
+                "store_permission_denied",
+                f"Permission denied accessing private store ({code_name}).",
+                "Sandbox or directory permissions blocked access to the private anchor store. Retry outside the sandbox or check directory permissions.",
+                disable=True,
+            )
         else:
-            reason = "Policy could not be decoded within the supported limits."
-        diagnose("unreadable_policy", reason,
-                 "Restore valid UTF-8 policy.json as a regular file owned by you with mode 0600.", disable=True)
+            if isinstance(exc, PolicyFileError):
+                reason = str(exc)
+            elif isinstance(exc, OSError) and exc.errno == errno.ELOOP:
+                reason = "Policy file is a symbolic link."
+            elif isinstance(exc, OSError):
+                reason = "Policy read failed (" + errno.errorcode.get(exc.errno, "IO") + ")."
+            else:
+                reason = "Policy could not be decoded within the supported limits."
+            diagnose("unreadable_policy", reason,
+                     "Restore valid UTF-8 policy.json as a regular file owned by you with mode 0600.", disable=True)
 
     for key, value in raw.items():
         if key in RETIRED_SETTINGS:

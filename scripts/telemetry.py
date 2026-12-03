@@ -60,16 +60,16 @@ def record(payload, event, pol):
         with private_store.directory_fd(directory) as pd:
             # Rotate at 2 MiB per conversation. Only explicit recording writes these files.
             name = session_key + ".jsonl"
+            payload_bytes = (json.dumps(row, separators=(",", ":")) + "\n").encode()
+            rotate = False
             fd = private_store.open_private_append(pd, name)
             with os.fdopen(fd, "ab") as stream:
                 if os.fstat(stream.fileno()).st_size > 2 * 1024 * 1024:
-                    os.replace(name, name + ".previous", src_dir_fd=pd, dst_dir_fd=pd)
-                    fd = private_store.open_private_append(pd, name)
-                    with os.fdopen(fd, "ab") as current:
-                        current.write(
-                            (json.dumps(row, separators=(",", ":")) + "\n").encode()
-                        )
+                    rotate = True
                 else:
-                    stream.write(
-                        (json.dumps(row, separators=(",", ":")) + "\n").encode()
-                    )
+                    stream.write(payload_bytes)
+            if rotate:
+                private_store.replace_private_in_dir(pd, name, name + ".previous")
+                fd = private_store.open_private_append(pd, name)
+                with os.fdopen(fd, "ab") as current:
+                    current.write(payload_bytes)

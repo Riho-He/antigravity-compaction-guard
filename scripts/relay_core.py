@@ -21,9 +21,10 @@ _CID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}\Z")
 class InvalidRequest(ValueError):
     """Stable local diagnostic safe to return from CLI and Hooks."""
 
-    def __init__(self, code):
+    def __init__(self, code, **details):
         super().__init__(code)
         self.code = code
+        self.details = details
 
 
 @dataclass(frozen=True)

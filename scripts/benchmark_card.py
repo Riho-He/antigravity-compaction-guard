@@ -6,6 +6,7 @@ paths, file names, model identifiers, or transcript text.
 
 import os
 from pathlib import Path
+import stat
 import sys
 from xml.sax.saxutils import escape
 
@@ -383,11 +384,21 @@ def write_card_output(destination, content):
     target = Path(os.path.expanduser(destination))
     if target.is_symlink():
         raise ValueError("Refusing to write benchmark card through a symbolic link.")
+    if os.name == "nt" and target.exists():
+        st = os.lstat(str(target))
+        if getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise ValueError("Refusing to write benchmark card through a symbolic link.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_TRUNC
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     fd = os.open(str(target), flags, 0o644)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
     except Exception:
         try:

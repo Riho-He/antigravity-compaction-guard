@@ -2,10 +2,22 @@
 """JSON lifecycle entry point. Import the full handler only for an actionable call."""
 
 import json
+import os
 import sys
 
 
+def _configure_windows_stdio():
+    if os.name == "nt":
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                try:
+                    stream.reconfigure(encoding="utf-8")
+                except Exception:
+                    pass
+
+
 def main():
+    _configure_windows_stdio()
     if "--self-check" in sys.argv[1:]:
         try:
             import guard

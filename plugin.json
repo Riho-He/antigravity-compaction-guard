@@ -2,7 +2,7 @@
   "name": "compaction-guard",
   "displayName": "Compaction Guard",
   "description": "Prevent long-context TTFT latency cliffs, KV-cache expiry, and amnesia-inducing compaction in Antigravity with revision-pinned /handoff session relays. Includes a read-only local log benchmark to measure context token cost and wait-time savings.",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Yingpeng He",

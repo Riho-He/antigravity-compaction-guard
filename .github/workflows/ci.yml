@@ -12,11 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
         python: ['3.9', '3.11', '3.13']
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       PYTHONWARNINGS: default
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
       COMPACTION_GUARD_REQUIRE_HTTP: '1'
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +27,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Verify reference, self-check and full suite with loopback HTTP
+      - name: Verify reference, self-check and full suite with loopback HTTP (POSIX)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -36,3 +39,27 @@ jobs:
           python3 -B -W default tools/generate_reference.py --check
           python3 -B -W default scripts/guard.py --self-check
           python3 -B -W default -m unittest discover -s tests -v
+      - name: Verify reference, self-check and full suite with loopback HTTP (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $jobRoot = Join-Path $env:RUNNER_TEMP ("compaction-guard-ci-" + [guid]::NewGuid().ToString("N"))
+          $homeDir = Join-Path $jobRoot "home"
+          $tmpDir = Join-Path $jobRoot "tmp"
+          New-Item -ItemType Directory -Force -Path $homeDir, $tmpDir | Out-Null
+          try {
+            $env:HOME = $homeDir
+            $env:USERPROFILE = $homeDir
+            $env:TMPDIR = $tmpDir
+            $env:TEMP = $tmpDir
+            $env:TMP = $tmpDir
+            python -B -W default tools/generate_reference.py --check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B -W default scripts/guard.py --self-check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B -W default -m unittest discover -s tests -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $jobRoot
+          }

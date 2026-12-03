@@ -1,16 +1,19 @@
 """Policy schema, controlled overrides and fail-safe behavior on existing bad files."""
 
+import errno
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import conversation_service
 import policy
+import private_store
 import registry
 
 
@@ -21,7 +24,8 @@ class LocalPolicyTests(unittest.TestCase):
         self.root = Path(folder.name) / "private"
         self.path = self.root / "policy.json"
         env = mock.patch.dict(os.environ, {
-            "HOME": folder.name, "TMPDIR": folder.name,
+            "HOME": folder.name, "USERPROFILE": folder.name,
+            "TMPDIR": folder.name, "TEMP": folder.name, "TMP": folder.name,
             "PYTHONDONTWRITEBYTECODE": "1", "COMPACTION_GUARD_ANCHOR_ROOT": str(self.root),
         }, clear=True)
         env.start()
@@ -120,18 +124,53 @@ class LocalPolicyTests(unittest.TestCase):
                          [("m",), ("m", "h"), ("m", "", "build"), ("m", "h", "build")]],
                          [12, 8, 6, 4])
 
-    def test_non_posix_diagnostic_without_file_io(self):
-        with mock.patch.object(policy.os, "name", "nt"), mock.patch.object(policy, "_read_file") as read:
+    def test_unsupported_platform_diagnostic_without_file_io(self):
+        with mock.patch.object(policy.os, "name", "unsupported"), mock.patch.object(policy, "_read_file") as read:
             result = policy.platform_diagnostic()
             self.assertEqual(result["error_code"], "UNSUPPORTED_PLATFORM")
             self.assertEqual(result["hint"], registry.ERRORS[result["error_code"]])
             self.assertTrue(policy.load_policy()["safe_mode"])
             read.assert_not_called()
 
+    def test_windows_platform_diagnostic_checks_msvcrt_locking(self):
+        fake_msvcrt = SimpleNamespace(locking=lambda *a, **kw: None)
+        with mock.patch.object(policy.os, "name", "nt"), mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+            self.assertIsNone(policy.platform_diagnostic())
+        with mock.patch.object(policy.os, "name", "nt"), mock.patch.dict(sys.modules, {"msvcrt": None}):
+            result = policy.platform_diagnostic()
+            self.assertEqual(result["error_code"], "UNSUPPORTED_PLATFORM")
+
     def test_peer_text_never_enters_registry_message(self):
         error = conversation_service.ConversationServiceError("AUTH_REQUIRED", "private peer text")
         self.assertEqual(str(error), registry.ERRORS["AUTH_REQUIRED"])
         self.assertNotIn("private", str(error))
+
+    def test_permission_denied_distinguished_from_unsafe_path_in_policy(self):
+        self.assertTrue(private_store.is_permission_denied(PermissionError(errno.EPERM, "Operation not permitted")))
+        self.assertTrue(private_store.is_permission_denied(PermissionError(errno.EACCES, "Permission denied")))
+        self.assertFalse(private_store.is_permission_denied(private_store.UnsafePath("symlink")))
+        self.assertFalse(private_store.is_permission_denied(private_store.UnsafePath("insecure_permissions")))
+        self.assertFalse(private_store.is_permission_denied(private_store.UnsafePath("wrong_owner")))
+        self.assertFalse(private_store.is_permission_denied(OSError(errno.EIO, "io error")))
+
+        for code in (errno.EPERM, errno.EACCES):
+            with self.subTest(errno=code):
+                with mock.patch.object(policy, "_read_file", side_effect=PermissionError(code, "blocked")):
+                    pol = policy.load_policy()
+                self.assertTrue(pol["safe_mode"])
+                self.assertTrue(pol["store_access_denied"])
+                self.assertFalse(pol["auto_relay"])
+                self.assertFalse(pol["auto_continue"])
+                self.assertEqual(pol["policy_issues"], ["store_permission_denied"])
+                self.assertEqual(pol["policy_diagnostics"][0]["code"], "store_permission_denied")
+                self.assertNotIn("Restore valid UTF-8 policy.json", pol["policy_diagnostics"][0]["hint"])
+                self.assertTrue(policy.effective_policy(pol)["store_access_denied"])
+
+        with mock.patch.object(policy, "_read_file", side_effect=private_store.UnsafePath("insecure_permissions")):
+            unsafe = policy.load_policy()
+        self.assertTrue(unsafe["safe_mode"])
+        self.assertFalse(unsafe["store_access_denied"])
+        self.assertEqual(unsafe["policy_issues"], ["unreadable_policy"])
 
 
 if __name__ == "__main__":

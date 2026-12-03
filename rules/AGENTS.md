@@ -1,4 +1,4 @@
-# Compaction Guard 1.5.1
+# Compaction Guard 1.6.0
 
 On a persistent context alert, finish the current atomic step and deliver the requested result. If the user’s scope and the local policy permit handoff, use the handoff skill. Append a successful jump link after the result.
 
