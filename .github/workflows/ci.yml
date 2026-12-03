@@ -1,0 +1,38 @@
+name: Test plugin
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        python: ['3.9', '3.11', '3.13']
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONWARNINGS: default
+      COMPACTION_GUARD_REQUIRE_HTTP: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Verify reference, self-check and full suite with loopback HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          job_root=$(mktemp -d "${RUNNER_TEMP}/compaction-guard-ci.XXXXXXXX")
+          trap 'rm -rf -- "$job_root"' EXIT
+          export HOME="$job_root/home" TMPDIR="$job_root/tmp"
+          mkdir -m 700 "$HOME" "$TMPDIR"
+          python3 -B -W default tools/generate_reference.py --check
+          python3 -B -W default scripts/guard.py --self-check
+          python3 -B -W default -m unittest discover -s tests -v

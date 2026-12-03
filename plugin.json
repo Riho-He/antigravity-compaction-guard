@@ -1,0 +1,11 @@
+{
+  "name": "compaction-guard",
+  "displayName": "Compaction Guard",
+  "description": "Warn when a long conversation approaches its context limit and hand off a revision-pinned note to a successor.",
+  "version": "1.5.0",
+  "suggestedPrompts": [
+    "/handoff",
+    "/handoff resume",
+    "Check current context headroom against Compaction Guard"
+  ]
+}

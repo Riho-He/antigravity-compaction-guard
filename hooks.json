@@ -1,0 +1,18 @@
+{
+  "compaction-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/guard.py --event SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -S ./scripts/hook_entry.py --event PreInvocation",
+        "timeout": 5
+      }
+    ]
+  }
+}
