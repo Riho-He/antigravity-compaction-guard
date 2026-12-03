@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-label="Compaction Guard real-world TTFT latency cliff and savings">
+  <defs>
+    <linearGradient id="card-bg" x1="0" y1="0" x2="960" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="bar-cold" x1="188" y1="0" x2="488" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Main container -->
+  <rect x="1" y="1" width="958" height="398" rx="16" fill="url(#card-bg)" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Header -->
+  <circle cx="38" cy="36" r="6" fill="#10B981"/>
+  <text x="54" y="42" class="sans" font-size="18" font-weight="700" fill="#F8FAFC">Real-World Antigravity TTFT &amp; Cache Cliff</text>
+  <text x="32" y="63" class="sans" font-size="12" fill="#94A3B8">3,034 turns · 10 real 500k+ sessions · 834.6M input tokens · 21 built-in compactions</text>
+
+  <!-- Header pill -->
+  <rect x="744" y="24" width="184" height="28" rx="14" fill="#132A3E" stroke="#1E4B6E" stroke-width="1"/>
+  <text x="836" y="42" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#38BDF8">v1.5.1 · Pure Python stdlib</text>
+
+  <!-- Header divider -->
+  <line x1="32" y1="78" x2="928" y2="78" stroke="#1E293B" stroke-width="1"/>
+
+  <!-- Left section: Horizontal bar chart -->
+  <text x="32" y="102" class="sans" font-size="11" font-weight="700" letter-spacing="0.8" fill="#94A3B8">FIRST-TOKEN WAIT (NATIVE TTFT P90) — LOWER IS FASTER</text>
+
+  <!-- Vertical gridlines: origin x=188, scale 1.5px/s (0, 50, 100, 150, 200s -> 188, 263, 338, 413, 488) -->
+  <line x1="188" y1="114" x2="188" y2="334" stroke="#334155" stroke-width="1"/>
+  <line x1="263" y1="114" x2="263" y2="334" stroke="#1E293B" stroke-width="1" stroke-dasharray="3,4"/>
+  <line x1="338" y1="114" x2="338" y2="334" stroke="#1E293B" stroke-width="1" stroke-dasharray="3,4"/>
+  <line x1="413" y1="114" x2="413" y2="334" stroke="#1E293B" stroke-width="1" stroke-dasharray="3,4"/>
+  <line x1="488" y1="114" x2="488" y2="334" stroke="#1E293B" stroke-width="1" stroke-dasharray="3,4"/>
+
+  <!-- X-axis ticks -->
+  <text x="188" y="349" text-anchor="middle" class="mono" font-size="10" fill="#64748B">0s</text>
+  <text x="263" y="349" text-anchor="middle" class="mono" font-size="10" fill="#64748B">50s</text>
+  <text x="338" y="349" text-anchor="middle" class="mono" font-size="10" fill="#64748B">100s</text>
+  <text x="413" y="349" text-anchor="middle" class="mono" font-size="10" fill="#64748B">150s</text>
+  <text x="488" y="349" text-anchor="middle" class="mono" font-size="10" fill="#64748B">200s</text>
+
+  <!-- Row 1: 0-100k (23.63s -> 35px) -->
+  <text x="178" y="133" text-anchor="end" class="sans" font-size="12" font-weight="600" fill="#E2E8F0">0–100k (/handoff)</text>
+  <text x="178" y="147" text-anchor="end" class="sans" font-size="10" fill="#10B981">Fast lane · P50 8.8s</text>
+  <rect x="188" y="121" width="36" height="24" rx="5" fill="#10B981"/>
+  <text x="234" y="138" class="mono" font-size="12.5" font-weight="700" fill="#34D399">23.6 s</text>
+
+  <!-- Row 2: 200-260k (53.11s -> 80px) -->
+  <text x="178" y="177" text-anchor="end" class="sans" font-size="12" font-weight="600" fill="#CBD5E1">200–260k (Alert)</text>
+  <text x="178" y="191" text-anchor="end" class="sans" font-size="10" fill="#64748B">Watermark @ 260k</text>
+  <rect x="188" y="165" width="80" height="24" rx="5" fill="#38BDF8"/>
+  <text x="278" y="182" class="mono" font-size="12.5" font-weight="600" fill="#7DD3FC">53.1 s</text>
+
+  <!-- Row 3: 300-400k (65.31s -> 98px) -->
+  <text x="178" y="221" text-anchor="end" class="sans" font-size="12" font-weight="600" fill="#CBD5E1">300–400k (Cliff)</text>
+  <text x="178" y="235" text-anchor="end" class="sans" font-size="10" fill="#64748B">Escalated @ 300k</text>
+  <rect x="188" y="209" width="98" height="24" rx="5" fill="#F59E0B"/>
+  <text x="296" y="226" class="mono" font-size="12.5" font-weight="600" fill="#FCD34D">65.3 s</text>
+
+  <!-- Row 4: 400k+ warm (81.08s -> 122px) -->
+  <text x="178" y="265" text-anchor="end" class="sans" font-size="12" font-weight="600" fill="#E2E8F0">400k+ (Warm)</text>
+  <text x="178" y="279" text-anchor="end" class="sans" font-size="10" fill="#FB923C">3.4× slower than 0–100k</text>
+  <rect x="188" y="253" width="122" height="24" rx="5" fill="#F97316"/>
+  <text x="320" y="270" class="mono" font-size="12.5" font-weight="700" fill="#FDBA74">81.1 s</text>
+
+  <!-- Row 5: 200k+ cold cache (196.77s -> 295px) -->
+  <text x="178" y="309" text-anchor="end" class="sans" font-size="12" font-weight="700" fill="#FCA5A5">200k+ Cold Cache</text>
+  <text x="178" y="323" text-anchor="end" class="sans" font-size="10" fill="#F87171">30m+ idle · 0.0% med. hit</text>
+  <rect x="188" y="297" width="295" height="24" rx="5" fill="url(#bar-cold)"/>
+  <text x="493" y="314" class="mono" font-size="13" font-weight="700" fill="#FCA5A5">196.8 s</text>
+
+  <!-- Right column: 3 Impact KPI Cards -->
+  <!-- Card 1 -->
+  <rect x="594" y="96" width="334" height="74" rx="10" fill="#111C31" stroke="#1E293B" stroke-width="1"/>
+  <rect x="594" y="96" width="4" height="74" rx="2" fill="#10B981"/>
+  <text x="614" y="127" class="mono" font-size="21" font-weight="700" fill="#34D399">196.8 s → 8.8 s</text>
+  <text x="614" y="151" class="sans" font-size="11.5" fill="#CBD5E1">Escape 3-min cold-cache freezes to 0–100k P50</text>
+
+  <!-- Card 2 -->
+  <rect x="594" y="182" width="334" height="74" rx="10" fill="#111C31" stroke="#1E293B" stroke-width="1"/>
+  <rect x="594" y="182" width="4" height="74" rx="2" fill="#38BDF8"/>
+  <text x="614" y="213" class="mono" font-size="21" font-weight="700" fill="#38BDF8">~2.9 Hours Saved</text>
+  <text x="614" y="237" class="sans" font-size="11.5" fill="#CBD5E1">−16.4% covered wait (1,047.6m → 875.4m)</text>
+
+  <!-- Card 3 -->
+  <rect x="594" y="268" width="334" height="74" rx="10" fill="#111C31" stroke="#1E293B" stroke-width="1"/>
+  <rect x="594" y="268" width="4" height="74" rx="2" fill="#A78BFA"/>
+  <text x="614" y="299" class="mono" font-size="21" font-weight="700" fill="#C4B5FD">340 → 0 Re-reads</text>
+  <text x="614" y="323" class="sans" font-size="11.5" fill="#CBD5E1">Replaces 21 compactions (72s stalls) · 1.73ms P99</text>
+
+  <!-- Footer -->
+  <line x1="32" y1="364" x2="928" y2="364" stroke="#1E293B" stroke-width="1"/>
+  <text x="32" y="384" class="sans" font-size="11" fill="#64748B">Observed native host TTFT + idle-relay replay (scripts/benchmark_my_logs.py)</text>
+  <text x="928" y="384" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#10B981">98.25% silent · Zero cloud telemetry</text>
+</svg>

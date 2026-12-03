@@ -41,6 +41,12 @@ from benchmark_data import (
     timestamp,
     valid_hook_schedule,
 )
+from benchmark_card import (
+    build_card_summary,
+    render_markdown_card,
+    render_svg_card,
+    write_card_output,
+)
 from benchmark_sim import (
     BUCKETS,
     bucket_label,
@@ -522,7 +528,7 @@ def cli_bench(policy, samples):
     return times
 
 
-def historical_report(sessions):
+def _summarize_historical(sessions):
     turns = [t for s in sessions for t in s.turns]
     ckpts = [c for s in sessions for c in s.checkpoints]
     quality = Counter()
@@ -534,34 +540,32 @@ def historical_report(sessions):
     uncached = sum(t["inp"] for t in turns)
     cached = sum(t["cr"] for t in turns)
     lat_count = sum(t["lat_s"] is not None for t in turns)
-    print(
-        f"=== HISTORICAL BASELINE ({len(sessions)} sessions, {len(turns)} turns, {len(ckpts)} checkpoints) ==="
-    )
-    print(
-        f"Input tokens={uncached + cached:,} cached={cached:,}; tool-interval coverage={lat_count}/{len(turns)}."
-    )
-    print(
-        f"Data quality: {dict(sorted(quality.items()))}. Missing output/checkpoint counts make cost totals lower bounds."
-    )
-    print(
-        "Intervals use response to next fast-tool result; oversized records supply telemetry only. "
-        "Baseline input totals count planner turns; checkpoint charges are added to both scenario ledgers."
-    )
     lat_buckets = {}
+    bucket_rows = []
     for lo, hi, lbl in BUCKETS:
         group = [t for t in turns if lo <= t["ctx"] < hi]
         if group:
             vals = [t["lat_s"] for t in group if t["lat_s"] is not None]
             hit = sum(t["cr"] for t in group) / max(1, sum(t["ctx"] for t in group))
+            p50_s = pct(vals, 0.5) if vals else None
+            p90_s = pct(vals, 0.9) if vals else None
             if vals:
-                lat_buckets[lbl] = pct(vals, 0.5)
-            timing = (
-                f"p50={pct(vals, 0.5):.2f}s p90={pct(vals, 0.9):.2f}s"
-                if vals
-                else "interval=N/A"
+                lat_buckets[lbl] = p50_s
+            bucket_rows.append(
+                {
+                    "label": lbl,
+                    "turns": len(group),
+                    "hit": hit,
+                    "observed": len(vals),
+                    "p50_s": p50_s,
+                    "p90_s": p90_s,
+                }
             )
-            print(f" {lbl}: n={len(group)} hit={hit:.1%} observed={len(vals)} {timing}")
-    print("=== CACHE OBSERVATIONS (correlations) ===")
+    idle_rows = []
+    active_hits = []
+    idle_30m_hit_p50 = None
+    idle_30m_cold_rate = None
+    idle_30m_n = 0
     for lo, hi in ((0, 60), (60, 300), (300, 900), (900, 1800), (1800, float("inf"))):
         rows = [
             t
@@ -573,41 +577,113 @@ def historical_report(sessions):
             and not t["m_changed"]
         ]
         if rows:
-            print(
-                f" response gap [{lo},{hi})s: n={len(rows)} median_hit={pct([t['hit'] for t in rows], 0.5):.1%}"
-                f" cold_proxy={sum(t['hit'] < 0.2 for t in rows)}/{len(rows)}"
-            )
-    if ckpts:
-        pauses = [c["pause_s"] for c in ckpts if c["pause_s"] is not None]
-        posts = [c["post_ctx"] for c in ckpts if c["post_ctx"] is not None]
-        p = f"{pct(pauses, 0.5):.2f}s" if pauses else "N/A"
-        pc = f"{pct(posts, 0.5):,.0f}" if posts else "N/A"
-        print(
-            f" Checkpoint-to-next-event median interval={p} ({len(pauses)}/{len(ckpts)}); post_ctx_p50={pc};"
-            f" post-25-turn observed file revisits={sum(c['rereads'] for c in ckpts)}"
+            med_hit = pct([t["hit"] for t in rows], 0.5)
+            cold_n = sum(t["hit"] < 0.2 for t in rows)
+            idle_rows.append((lo, hi, len(rows), med_hit, cold_n))
+            if hi <= 1800:
+                active_hits.extend(t["hit"] for t in rows)
+            else:
+                idle_30m_n = len(rows)
+                idle_30m_hit_p50 = med_hit
+                idle_30m_cold_rate = cold_n / len(rows)
+    pauses = [c["pause_s"] for c in ckpts if c["pause_s"] is not None]
+    posts = [c["post_ctx"] for c in ckpts if c["post_ctx"] is not None]
+    summary = {
+        "sessions": len(sessions),
+        "turns": len(turns),
+        "compactions": len(ckpts),
+        "input_tokens": uncached + cached,
+        "cached_tokens": cached,
+        "lat_count": lat_count,
+        "quality": quality,
+        "tools": tools,
+        "buckets": bucket_rows,
+        "idle_rows": idle_rows,
+        "idle_active_hit_p50": pct(active_hits, 0.5) if active_hits else None,
+        "idle_30m_hit_p50": idle_30m_hit_p50,
+        "idle_30m_cold_rate": idle_30m_cold_rate,
+        "idle_30m_n": idle_30m_n,
+        "compaction_pause_p50_s": pct(pauses, 0.5) if pauses else None,
+        "compaction_pause_n": len(pauses),
+        "compaction_post_ctx_p50": pct(posts, 0.5) if posts else None,
+        "compaction_rereads": sum(c["rereads"] for c in ckpts),
+    }
+    return lat_buckets, summary
+
+
+def historical_report(sessions, emit=True):
+    lat_buckets, summary = _summarize_historical(sessions)
+    if not emit:
+        return lat_buckets
+    print(
+        f"=== HISTORICAL BASELINE ({summary['sessions']} sessions, {summary['turns']} turns, {summary['compactions']} checkpoints) ==="
+    )
+    print(
+        f"Input tokens={summary['input_tokens']:,} cached={summary['cached_tokens']:,}; tool-interval coverage={summary['lat_count']}/{summary['turns']}."
+    )
+    print(
+        f"Data quality: {dict(sorted(summary['quality'].items()))}. Missing output/checkpoint counts make cost totals lower bounds."
+    )
+    print(
+        "Intervals use response to next fast-tool result; oversized records supply telemetry only. "
+        "Baseline input totals count planner turns; checkpoint charges are added to both scenario ledgers."
+    )
+    for bucket in summary["buckets"]:
+        timing = (
+            f"p50={bucket['p50_s']:.2f}s p90={bucket['p90_s']:.2f}s"
+            if bucket["observed"]
+            else "interval=N/A"
         )
-    if sum(tools.values()):
-        total = sum(tools.values())
+        print(
+            f" {bucket['label']}: n={bucket['turns']} hit={bucket['hit']:.1%} observed={bucket['observed']} {timing}"
+        )
+    print("=== CACHE OBSERVATIONS (correlations) ===")
+    for lo, hi, count, med_hit, cold_n in summary["idle_rows"]:
+        print(
+            f" response gap [{lo},{hi})s: n={count} median_hit={med_hit:.1%}"
+            f" cold_proxy={cold_n}/{count}"
+        )
+    if summary["compactions"]:
+        p = (
+            f"{summary['compaction_pause_p50_s']:.2f}s"
+            if summary["compaction_pause_p50_s"] is not None
+            else "N/A"
+        )
+        pc = (
+            f"{summary['compaction_post_ctx_p50']:,.0f}"
+            if summary["compaction_post_ctx_p50"] is not None
+            else "N/A"
+        )
+        print(
+            f" Checkpoint-to-next-event median interval={p} ({summary['compaction_pause_n']}/{summary['compactions']}); post_ctx_p50={pc};"
+            f" post-25-turn observed file revisits={summary['compaction_rereads']}"
+        )
+    if sum(summary["tools"].values()):
+        total = sum(summary["tools"].values())
         print(
             " Top tool output chars: "
-            + ", ".join(f"{name}={n / total:.1%}" for name, n in tools.most_common(3))
+            + ", ".join(
+                f"{name}={n / total:.1%}"
+                for name, n in summary["tools"].most_common(3)
+            )
         )
     return lat_buckets
 
 
-def simulation_report(sessions, lat_buckets, pol):
-    print(
-        "\n=== COUNTERFACTUAL SCENARIOS (response-boundary decision proxy; matched work and assumptions) ==="
-    )
-    print(
-        "Prices in equivalent tokens: uncached=1, cached=0.10 or 0.25, output=4. "
-        "Warm hit=90%, first post-intervention turn cold, reread=3k. "
-        "Compact uses +1200 input/4000 output and 25s; relay drafts an assumed 1500-token "
-        "anchor using the prior context, takes 8s + 1s setup, and continue adds 300 input tokens. "
-        "Idle waits until the next observed turn, excluding user think time. "
-        "Post-fork checkpoint costs are replaced by modeled interventions. "
-        "First observed context approximates base and can overstate it."
-    )
+def simulation_report(sessions, lat_buckets, pol, emit=True):
+    if emit:
+        print(
+            "\n=== COUNTERFACTUAL SCENARIOS (response-boundary decision proxy; matched work and assumptions) ==="
+        )
+        print(
+            "Prices in equivalent tokens: uncached=1, cached=0.10 or 0.25, output=4. "
+            "Warm hit=90%, first post-intervention turn cold, reread=3k. "
+            "Compact uses +1200 input/4000 output and 25s; relay drafts an assumed 1500-token "
+            "anchor using the prior context, takes 8s + 1s setup, and continue adds 300 input tokens. "
+            "Idle waits until the next observed turn, excluding user think time. "
+            "Post-fork checkpoint costs are replaced by modeled interventions. "
+            "First observed context approximates base and can overstate it."
+        )
     scenarios = [
         ("keep", "keep", 70000, 0),
         ("compact", "compact", 70000, 1),
@@ -637,6 +713,7 @@ def simulation_report(sessions, lat_buckets, pol):
             ),
         )
 
+    relay_summary = {}
     for name, strategy, retained, adopt in scenarios:
         if name == "compact":
             name = f"{pol['t_max'] / 1000:g}k->{retained / 1000:g}k @100% adopt"
@@ -654,6 +731,7 @@ def simulation_report(sessions, lat_buckets, pol):
 
         # Seed sensitivity and a 70–98% warm-hit range are scenarios, not confidence bounds.
         sensitivity = []
+        aggr_eff10 = None
         for seed, hit in ((0, 0.70), (1, 0.70), (0, 0.98), (1, 0.98)):
             alts = [
                 run(
@@ -668,16 +746,39 @@ def simulation_report(sessions, lat_buckets, pol):
                 else 0.0
             )
             sensitivity.append(gain)
-        if total("lat_obs_count"):
-            timing = f"covered intervals + setup={total('real_wall_m'):.3f}m->{total('sim_wall_m'):.3f}m"
-        else:
-            timing = "covered intervals=N/A"
-        print(
-            f" [{name}] sim_ckpts={total('sim_ckpts')} relays={total('sim_relays')} "
-            f"opportunities={total('opportunities')} eff10={delta('eff10'):+.1%} eff25={delta('eff25'):+.1%} "
-            f"eff10_scenarios=[{min(sensitivity):+.1%},{max(sensitivity):+.1%}] {timing} "
-            f"bucket_fallback_n={total('unscaled_latency_samples')}"
-        )
+            if seed == 0 and hit == 0.98:
+                aggr_eff10 = gain
+        if strategy == "idle-relay":
+            has_timing = bool(total("lat_obs_count"))
+            real_wall = total("real_wall_m") if has_timing else None
+            sim_wall = total("sim_wall_m") if has_timing else None
+            wall_saved = (real_wall - sim_wall) if has_timing else None
+            wall_saved_pct = (
+                (wall_saved / real_wall) if (has_timing and real_wall) else None
+            )
+            relay_summary = {
+                "relays": total("sim_relays"),
+                "opportunities": total("opportunities"),
+                "eff25_delta": delta("eff25"),
+                "eff10_delta": delta("eff10"),
+                "eff10_aggressive_delta": aggr_eff10,
+                "real_wall_m": real_wall,
+                "sim_wall_m": sim_wall,
+                "wall_saved_m": wall_saved,
+                "wall_saved_pct": wall_saved_pct,
+            }
+        if emit:
+            if total("lat_obs_count"):
+                timing = f"covered intervals + setup={total('real_wall_m'):.3f}m->{total('sim_wall_m'):.3f}m"
+            else:
+                timing = "covered intervals=N/A"
+            print(
+                f" [{name}] sim_ckpts={total('sim_ckpts')} relays={total('sim_relays')} "
+                f"opportunities={total('opportunities')} eff10={delta('eff10'):+.1%} eff25={delta('eff25'):+.1%} "
+                f"eff10_scenarios=[{min(sensitivity):+.1%},{max(sensitivity):+.1%}] {timing} "
+                f"bucket_fallback_n={total('unscaled_latency_samples')}"
+            )
+    return relay_summary
 
 
 def build_matrix(sessions, policy):
@@ -767,7 +868,13 @@ def example_matrix():
 
 def cmd_analyze(args):
     matrix_only = getattr(args, "matrix_json", False)
-    diagnostics = sys.stderr if matrix_only else sys.stdout
+    card_md = getattr(args, "card_md", "") or ""
+    card_svg = getattr(args, "card_svg", "") or ""
+    if card_md == "-" and card_svg == "-":
+        raise ValueError("Only one of --card-md or --card-svg may write to stdout ('-').")
+    card_stdout = card_md == "-" or card_svg == "-"
+    quiet_report = matrix_only or card_stdout
+    diagnostics = sys.stderr if quiet_report else sys.stdout
     root = os.path.abspath(os.path.expanduser(args.brain_dir or BRAIN_DIR))
     pol = _policy.load_policy()
     replay_policy = dict(pol)
@@ -817,9 +924,14 @@ def cmd_analyze(args):
     if matrix_only:
         print_matrix(matrix, as_json=True)
         return 0
-    buckets = historical_report(sessions)
-    simulation_report([s for s in sessions if s.turns], buckets, pol)
-    print_matrix(matrix)
+    buckets, hist_summary = _summarize_historical(sessions)
+    if not card_stdout:
+        historical_report(sessions, emit=True)
+    relay_summary = simulation_report(
+        [s for s in sessions if s.turns], buckets, pol, emit=not card_stdout
+    )
+    if not card_stdout:
+        print_matrix(matrix)
     lats = []
     n_alerts = 0
     reasons = Counter()
@@ -839,41 +951,67 @@ def cmd_analyze(args):
         if captures
         else "response proxy, invocation clock approximated and pre-call model unknown"
     )
-    print(f"\n=== HOOK REPLAY ({basis}; {len(lats)} invocations) ===")
-    if captures:
-        print(
-            f"Source boundary quality={dict(capture_stats)}, unmatched sessions={missing_sessions}/{len(sessions)}"
-        )
-        if durations:
-            samples = [v for _, v in durations]
+    if not card_stdout:
+        print(f"\n=== HOOK REPLAY ({basis}; {len(lats)} invocations) ===")
+        if captures:
             print(
-                f"Observed pre→post latency n={len(samples)}/{len(lats)} p50={pct(samples, 0.5):.3f}s p95={pct(samples, 0.95):.3f}s"
+                f"Source boundary quality={dict(capture_stats)}, unmatched sessions={missing_sessions}/{len(sessions)}"
             )
-            strata = defaultdict(list)
-            for boundary, seconds in durations:
-                key = tuple(
-                    boundary[field] or "unknown" for field in ("host", "model", "tier")
-                )
-                strata[key].append(seconds)
-            for (host, model, tier), values in sorted(strata.items()):
+            if durations:
+                samples = [v for _, v in durations]
                 print(
-                    f" host={host} model={model} tier={tier} n={len(values)} "
-                    f"p50={pct(values, 0.5):.3f}s p95={pct(values, 0.95):.3f}s"
+                    f"Observed pre→post latency n={len(samples)}/{len(lats)} p50={pct(samples, 0.5):.3f}s p95={pct(samples, 0.95):.3f}s"
                 )
-    if lats:
-        print(
-            f" In-process Hook Latency : p50={pct(lats, 0.5):.2f}ms, p95={pct(lats, 0.95):.2f}ms, p99={pct(lats, 0.99):.2f}ms"
+                strata = defaultdict(list)
+                for boundary, seconds in durations:
+                    key = tuple(
+                        boundary[field] or "unknown"
+                        for field in ("host", "model", "tier")
+                    )
+                    strata[key].append(seconds)
+                for (host, model, tier), values in sorted(strata.items()):
+                    print(
+                        f" host={host} model={model} tier={tier} n={len(values)} "
+                        f"p50={pct(values, 0.5):.3f}s p95={pct(values, 0.95):.3f}s"
+                    )
+        if lats:
+            print(
+                f" In-process Hook Latency : p50={pct(lats, 0.5):.2f}ms, p95={pct(lats, 0.95):.2f}ms, p99={pct(lats, 0.99):.2f}ms"
+            )
+            print(
+                f" Non-empty Invocations   : {n_alerts}/{len(lats)} ({n_alerts / len(lats):.2%} alert rate)"
+            )
+        print(f" Per-reason counts       : {dict(reasons)}")
+        if getattr(args, "cli_bench", False):
+            times = cli_bench(replay_policy, args.cli_samples)
+            print(
+                f" Full Subprocess CLI (n={len(times)}): p50={pct(times, 0.5):.2f}ms, "
+                f"p95={pct(times, 0.95):.2f}ms, p99={pct(times, 0.99):.2f}ms"
+            )
+    if card_md or card_svg:
+        hook_summary = {
+            "invocations": len(lats),
+            "alerts": n_alerts,
+            "p50_ms": pct(lats, 0.5) if lats else None,
+            "p99_ms": pct(lats, 0.99) if lats else None,
+        }
+        card = build_card_summary(
+            _policy.VERSION, hist_summary, relay_summary, matrix, hook_summary
         )
-        print(
-            f" Non-empty Invocations   : {n_alerts}/{len(lats)} ({n_alerts / len(lats):.2%} alert rate)"
-        )
-    print(f" Per-reason counts       : {dict(reasons)}")
-    if getattr(args, "cli_bench", False):
-        times = cli_bench(replay_policy, args.cli_samples)
-        print(
-            f" Full Subprocess CLI (n={len(times)}): p50={pct(times, 0.5):.2f}ms, "
-            f"p95={pct(times, 0.95):.2f}ms, p99={pct(times, 0.99):.2f}ms"
-        )
+        if card_md:
+            write_card_output(card_md, render_markdown_card(card))
+            if card_md != "-":
+                print(
+                    f"Wrote privacy-safe Markdown benchmark card ({Path(card_md).name}).",
+                    file=diagnostics,
+                )
+        if card_svg:
+            write_card_output(card_svg, render_svg_card(card))
+            if card_svg != "-":
+                print(
+                    f"Wrote privacy-safe SVG benchmark card ({Path(card_svg).name}).",
+                    file=diagnostics,
+                )
     return 0
 
 
@@ -899,6 +1037,18 @@ def main():
         "--matrix-json",
         action="store_true",
         help="Print only modeled sensitivity and break-even JSON",
+    )
+    analyze.add_argument(
+        "--card-md",
+        default="",
+        metavar="PATH",
+        help="Write a privacy-safe Markdown summary card to PATH (or - for stdout)",
+    )
+    analyze.add_argument(
+        "--card-svg",
+        default="",
+        metavar="PATH",
+        help="Write a privacy-safe SVG report card to PATH (or - for stdout)",
     )
     analyze.add_argument(
         "--hook-events",

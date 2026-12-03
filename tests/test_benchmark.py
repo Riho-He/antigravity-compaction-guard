@@ -293,6 +293,119 @@ class BenchmarkRegression(unittest.TestCase):
             self.assertEqual(report["quality"]["duplicate_arms"], 1)
             self.assertEqual(report["quality"]["unmatched_alternatives"], 2)
 
+    def test_privacy_safe_markdown_and_svg_card_export(self):
+        import xml.etree.ElementTree as ET
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            secret_cid = "secret-session-id-9999"
+            dp = root / "brain" / secret_cid / ".system_generated/logs"
+            dp.mkdir(parents=True)
+            tx = dp / "transcript.jsonl"
+            tx.write_bytes(
+                row(
+                    response(
+                        65000,
+                        "2025-01-01T00:00:00Z",
+                        cache_read_tokens=58000,
+                        model="PRIVATE-MODEL-X",
+                        content="TOP_SECRET_PROMPT_TEXT",
+                        tool_calls=[{"name": "read_file", "id": "c1"}],
+                    )
+                )
+                + row(
+                    {
+                        "type": "GENERIC",
+                        "call_id": "c1",
+                        "created_at": "2025-01-01T00:00:08Z",
+                        "content": "TOP_SECRET_FILE_BODY",
+                    }
+                )
+                + row(
+                    response(
+                        280000,
+                        "2025-01-01T00:40:00Z",
+                        cache_read_tokens=10000,
+                        model="PRIVATE-MODEL-X",
+                        tool_calls=[{"name": "read_file", "id": "c2"}],
+                    )
+                )
+                + row(
+                    {
+                        "type": "GENERIC",
+                        "call_id": "c2",
+                        "created_at": "2025-01-01T00:40:45Z",
+                        "content": "TOP_SECRET_FILE_BODY",
+                    }
+                )
+                + row(
+                    response(
+                        290000,
+                        "2025-01-01T00:41:00Z",
+                        cache_read_tokens=260000,
+                        model="PRIVATE-MODEL-X",
+                    )
+                )
+            )
+            md_path = root / "out" / "card.md"
+            svg_path = root / "out" / "card.svg"
+            env = child_environment(root)
+            with mock.patch.dict(os.environ, env, clear=True):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = bench.cmd_analyze(
+                        argparse.Namespace(
+                            brain_dir=str(root / "brain"),
+                            cids=[secret_cid],
+                            card_md=str(md_path),
+                            card_svg=str(svg_path),
+                        )
+                    )
+                self.assertEqual(rc, 0)
+            md_text = md_path.read_text(encoding="utf-8")
+            svg_text = svg_path.read_text(encoding="utf-8")
+            ET.fromstring(svg_text)
+            for artifact in (md_text, svg_text):
+                self.assertNotIn(secret_cid, artifact)
+                self.assertNotIn("TOP_SECRET_PROMPT_TEXT", artifact)
+                self.assertNotIn("TOP_SECRET_FILE_BODY", artifact)
+                self.assertNotIn("PRIVATE-MODEL-X", artifact)
+                self.assertNotIn(str(root), artifact)
+                self.assertIn("Compaction Guard", artifact)
+            self.assertIn("| Metric | Baseline (`keep`) |", md_text)
+            self.assertIn("30m+", md_text)
+            self.assertIn("`100.0%` cold", md_text)
+            self.assertIn("Privacy-Safe", svg_text)
+            self.assertIn("45.0s (P50 45.0s)", svg_text)
+
+            # Stdout mode ('-') writes only the card without mixing full report text
+            with mock.patch.dict(os.environ, env, clear=True):
+                out_md = io.StringIO()
+                with contextlib.redirect_stdout(out_md):
+                    rc = bench.cmd_analyze(
+                        argparse.Namespace(
+                            brain_dir=str(root / "brain"),
+                            cids=[secret_cid],
+                            card_md="-",
+                        )
+                    )
+                self.assertEqual(rc, 0)
+                self.assertTrue(out_md.getvalue().startswith("### Compaction Guard"))
+                self.assertNotIn("=== HISTORICAL BASELINE", out_md.getvalue())
+
+            # Refuses to write through a symlink
+            link = root / "linked.svg"
+            link.symlink_to(svg_path)
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(ValueError):
+                    bench.cmd_analyze(
+                        argparse.Namespace(
+                            brain_dir=str(root / "brain"),
+                            cids=[secret_cid],
+                            card_svg=str(link),
+                        )
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

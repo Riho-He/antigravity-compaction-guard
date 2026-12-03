@@ -9,7 +9,7 @@ import stat
 
 from registry import RETIRED_SETTINGS, SETTINGS, platform_error
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 # This number describes the on-disk scanner state, independently of the plugin version.
 STATE_SCHEMA_VERSION = 4
 REASON_CLIFF = "CONTEXT_CLIFF"

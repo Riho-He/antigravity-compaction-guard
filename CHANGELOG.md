@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- Upgraded `plugin.json` for Antigravity Marketplace discovery with `logo` (`assets/logo.svg`), `author`, `homepage`, `repository`, and keyword-rich `description` covering compaction, TTFT latency, KV-cache, handoff, context, token cost, and local benchmarking.
+- Added vector visual assets (`assets/logo.svg` and `assets/hero-ttft-comparison.svg`) and streamlined `README.md` / `README.zh-CN.md` installation with a one-sentence Antigravity prompt and one-line `git clone` path while preserving all verified atomic install/uninstall commands.
+- Added privacy-safe shareable report card export (`--card-md` and `--card-svg`) to `scripts/benchmark_my_logs.py analyze` (powered by pure-stdlib `scripts/benchmark_card.py`), emitting aggregate-only Before/After cards with zero transcript text, paths, or conversation IDs.
+
 ## 1.5.0
 
 - The release separates relay decisions from storage and host actions. Interruption and retry are part of the relay lifecycle, historical references return their verified snapshot bytes regardless of later write-budget policy changes, and references can be read from an unrelated working directory.

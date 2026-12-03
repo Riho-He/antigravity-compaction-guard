@@ -1,11 +1,18 @@
 {
   "name": "compaction-guard",
   "displayName": "Compaction Guard",
-  "description": "Warn when a long conversation approaches its context limit and hand off a revision-pinned note to a successor.",
-  "version": "1.5.0",
+  "description": "Prevent long-context TTFT latency cliffs, KV-cache expiry, and amnesia-inducing compaction in Antigravity with revision-pinned /handoff session relays. Includes a read-only local log benchmark to measure context token cost and wait-time savings.",
+  "version": "1.5.1",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Yingpeng He",
+    "url": "https://github.com/Riho-He"
+  },
+  "homepage": "https://github.com/Riho-He/antigravity-compaction-guard",
+  "repository": "https://github.com/Riho-He/antigravity-compaction-guard",
   "suggestedPrompts": [
     "/handoff",
     "/handoff resume",
-    "Check current context headroom against Compaction Guard"
+    "Benchmark my historical Antigravity logs with Compaction Guard"
   ]
 }

@@ -3,7 +3,7 @@ name: handoff
 description: Save or resume a private revision, create an idle successor, continue authorized work, or update a waiting handoff.
 ---
 
-# Handoff · Compaction Guard 1.5.0
+# Handoff · Compaction Guard 1.5.1
 
 Use the plugin's bundled scripts under its actual installation root. Complete the current atomic step and deliver the requested results. Append the returned jump link when a target exists. A handoff records the user's existing scope and pending checks.
 

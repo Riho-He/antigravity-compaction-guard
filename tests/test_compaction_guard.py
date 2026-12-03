@@ -927,7 +927,7 @@ class CompactionGuardReleaseTests(unittest.TestCase):
         manifest_info = json.loads(
             (PLUGIN_ROOT / "plugin.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(manifest_info["version"], "1.5.0")
+        self.assertEqual(manifest_info["version"], "1.5.1")
         for event in ("SessionStart", "PreInvocation"):
             self.assertNotIn("PLUGIN_ROOT", manifest[event][0]["command"])
             script = "hook_entry.py" if event == "PreInvocation" else "guard.py"
@@ -2317,7 +2317,7 @@ class CompactionGuardReleaseTests(unittest.TestCase):
                     check=True,
                 )
                 st_obj = json.loads(st_proc.stdout)
-                self.assertEqual(st_obj["version"], "1.5.0")
+                self.assertEqual(st_obj["version"], "1.5.1")
                 self.assertEqual(
                     st_obj["outgoing_relay"]["spawned_cid"], r_fb["conversation_id"]
                 )

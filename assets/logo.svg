@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Compaction Guard Logo">
+  <defs>
+    <linearGradient id="cg-bg" x1="24" y1="24" x2="232" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#11243E"/>
+    </linearGradient>
+    <linearGradient id="cg-shield" x1="68" y1="54" x2="188" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="cg-arrow" x1="88" y1="136" x2="170" y2="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+  <!-- ~10% outer transparent margin baked in for Antigravity Marketplace cards -->
+  <rect x="24" y="24" width="208" height="208" rx="46" fill="url(#cg-bg)" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="4"/>
+  <!-- Shield contour -->
+  <path d="M128 52 L188 74 V126 C188 164 162 192 128 206 C94 192 68 164 68 126 V74 Z"
+        fill="#0B1324" fill-opacity="0.72" stroke="url(#cg-shield)" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Context headroom gauge bars (safe -> watermark -> cliff) -->
+  <rect x="92" y="88" width="20" height="10" rx="5" fill="#10B981"/>
+  <rect x="118" y="88" width="20" height="10" rx="5" fill="#38BDF8"/>
+  <rect x="144" y="88" width="20" height="10" rx="5" fill="#F59E0B"/>
+  <!-- Lossless relay chevron -->
+  <path d="M92 138 H156" stroke="url(#cg-arrow)" stroke-width="12" stroke-linecap="round"/>
+  <path d="M136 116 L160 138 L136 160" fill="none" stroke="#34D399" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Revision-pinned dot -->
+  <circle cx="92" cy="138" r="7" fill="#38BDF8"/>
+</svg>

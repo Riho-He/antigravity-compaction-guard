@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="Compaction Guard" width="88" height="88" />
+
 # Compaction Guard
 
 [English](README.md) | **简体中文**
@@ -8,22 +10,77 @@
 
 **专为 Antigravity 长对话打造的零依赖上下文守护 & 固定版本无损接力插件。**
 
-![Version](https://img.shields.io/badge/release-v1.5.0-2A5E76?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/Riho-He/antigravity-compaction-guard?style=flat-square&color=2A5E76)](https://github.com/Riho-He/antigravity-compaction-guard/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Riho-He/antigravity-compaction-guard/ci.yml?style=flat-square&label=CI)](https://github.com/Riho-He/antigravity-compaction-guard/actions)
+[![Stars](https://img.shields.io/github/stars/Riho-He/antigravity-compaction-guard?style=flat-square&color=f59e0b)](https://github.com/Riho-He/antigravity-compaction-guard/stargazers)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%E7%BA%AF%E6%A0%87%E5%87%86%E5%BA%93-0ea5e9?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-475569?style=flat-square)
-![Antigravity](https://img.shields.io/badge/Antigravity%20Desktop-2.37.0%20%E5%AE%9E%E6%B5%8B%E9%80%9A%E8%BF%87-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-117%2F117%20%E5%85%A8%E7%BB%BF-16a34a?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)
+
+[10 秒安装](#安装指南) · [60 秒自测出图](#60-秒用自己的真实日志验货纯只读--一键出分享卡) · [真机日志实证](#全是真机日志硬核数据不是拍脑袋的演示) · [命令与配置参考](docs/REFERENCE.md)
 
 </div>
 
 ---
+
+<p align="center">
+  <img src="assets/hero-ttft-comparison.svg" alt="Compaction Guard 真实长对话首字延迟悬崖与收益对比图" width="100%" />
+</p>
 
 ### 一眼看清真实收益（3,034 轮真实长会话 · 8.35 亿输入 Tokens）
 
 | **`196.8 s` → `8.8 s`** | **`狂省 ~2.9 小时`** | **`340` → `0` 次失忆重读** | **`1.73 ms` P99 · `98.25%` 零打扰** |
 | :---: | :---: | :---: | :---: |
 | 告别 3 分钟+ 冷缓存首字假死，一键回到 `0–100k` 极速响应区 | 10 条 500k+ 真实会话覆盖耗时 **−16.4%**（`1,047.6m → 875.4m`） | 替代 21 次内置压缩（72s 卡顿 + 平均每次重读 16.2 个文件），精准固化上下文 | 纯 Python 标准库、`1.10 ms` P50 钩子开销、零第三方依赖、零云端上传 |
+
+---
+
+## 安装指南
+
+**环境要求**：Antigravity Desktop（已在 `2.37.0` 全流程实测）、macOS 或 Linux（POSIX）、Python `3.9+`（纯标准库，无需 `pip install`）。
+
+### 方式一：发一句话给 Antigravity 自动安装（最快）
+
+```text
+帮我把 https://github.com/Riho-He/antigravity-compaction-guard 克隆安装到 ~/.gemini/config/plugins/compaction-guard，并运行 python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check 验证。
+```
+
+### 方式二：终端一行命令安装
+
+```sh
+git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git ~/.gemini/config/plugins/compaction-guard && python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check
+```
+
+随后在 Antigravity 中打开 **Customizations → Installed**，启用 **Compaction Guard** 并开启新对话即可。如果只想先在单个项目中试用，可将同一目录安装到 `<workspace>/.agents/plugins/compaction-guard`。5 分钟桌面端验活记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md)（[Antigravity 插件文档](https://antigravity.google/docs/plugins) · [Hook 规范](https://antigravity.google/docs/build-plugins)）。
+
+<details>
+<summary><strong>进阶：从 Release ZIP / 本地源码原子安装与校验（CI 自动验证）</strong></summary>
+
+升级前请关闭 Antigravity、备份 `~/.antigravity-anchors`，先执行下文的“保留历史卸载”，再安装新版本（脚本默认拒绝覆盖已有目录，并校验 `plugin.json` 版本为 `1.5.1`）。在解压后的 `v1.5.1.zip` 或本地仓库目录执行（或设置 `RELEASE_DIR` 为其绝对路径）：
+
+```sh
+(
+  set -eu
+  src=${RELEASE_DIR:-"$PWD"}
+  plugin="$HOME/.gemini/config/plugins/compaction-guard"
+  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.1") else "Expected Compaction Guard 1.5.1")' "$src/plugin.json"
+  if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
+  mkdir -p "$HOME/.gemini/config/plugins"
+  stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
+  trap 'if [ -d "$stage" ]; then rm -r -- "$stage"; fi' EXIT
+  cp -R "$src/assets" "$src/scripts" "$src/skills" "$src/rules" "$src/tests" "$src/tools" "$src/docs" "$src/.github" "$stage/"
+  cp "$src/plugin.json" "$src/hooks.json" "$src/README.md" "$src/README.zh-CN.md" "$src/LICENSE" "$src/SECURITY.md" "$src/CHANGELOG.md" "$src/.gitignore" "$stage/"
+  python3 -B -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$stage" "$plugin"
+)
+```
+
+运行内置自检（成功时返回 `"version": "1.5.1"` 且 `"ok": true`）：
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/compaction-guard/scripts/guard.py" --self-check
+```
+
+</details>
 
 ---
 
@@ -40,7 +97,7 @@
 
 ## 全是真机日志硬核数据（不是拍脑袋的演示）
 
-以下数据结合了 v1.5.0 自带只读脚本 [`scripts/benchmark_my_logs.py`](scripts/benchmark_my_logs.py) 与宿主原生步级 TTFT 遥测，覆盖完全相同的 **10 条真实 500k+ Antigravity 长会话（共 3,034 轮、8.35 亿输入 tokens、21 次内置压缩）**：
+以下数据结合了自带只读脚本 [`scripts/benchmark_my_logs.py`](scripts/benchmark_my_logs.py) 与宿主原生步级 TTFT 遥测，覆盖完全相同的 **10 条真实 500k+ Antigravity 长会话（共 3,034 轮、8.35 亿输入 tokens、21 次内置压缩）**：
 
 ### 1. 上下文膨胀带来的首字（TTFT）与响应断崖
 
@@ -70,9 +127,9 @@
 - 活跃期（`30 分钟`内）缓存命中率中位数稳在 **`98.2%–98.6%`**；一旦空闲超过 **30 分钟**，中位数直接归 **`0.0%`**，**`62.3%`**（`33/53`）触发全量冷重放。
 - **21 次内置压缩**中，停顿中位数 **`72.0 s`**、上下文暴跌至 **`39,249` tokens**，Agent 在压缩后 25 轮内被迫**重读已看过的文件高达 `340` 次（平均每次压缩重读 `16.2` 次）**；仅 `read_file` 一项就制造了 **`68.8%`** 的工具输出膨胀（`run_command` 15.7%、搜索类工具 5.9%，前三合计 **90.4%**）。
 
-### 3. 用插件前 vs 用插件后（v1.5.0 对 10 条会话、3,034 轮严格回放）
+### 3. 用插件前 vs 用插件后（10 条会话、3,034 轮严格回放）
 
-使用 v1.5.0 严格反事实模型回放上述 10 条会话（`idle-relay` 对比 `keep`，强制计入交接后首轮冷重放、笔记起草与重读开销）：
+使用严格反事实模型回放上述 10 条会话（`idle-relay` 对比 `keep`，强制计入交接后首轮冷重放、笔记起草与重读开销）：
 
 | 指标维度 | 用插件前（`keep` 基线） | 用插件后（`idle-relay` 回放） | 实际效果 |
 | --- | ---: | ---: | --- |
@@ -84,70 +141,44 @@
 | 内置压缩中断与失忆 | 21 次卡顿（中位 `72 s`）、**340 次**文件重读 | 结构化五段式固定版本交接 | 保留精确文件路径、失败项与下一步，告别失忆重读 |
 | Hook 运行开销与打扰率 | — | P50 **`1.10 ms`** / P99 **`1.73 ms`** | **98.25%** 轮次零打扰（触发 `53 / 3,034`） |
 
-> \* **不注水的透明口径**：首字断崖、`30 分钟+` 缓存归零、`72 s` 压缩卡顿与 `340` 次压缩后重读均来自真实 3,034 轮历史日志直接观测；“用插件后”的降幅来自 `benchmark_my_logs.py` 的反事实回放估算，并非服务商账单或受控 A/B 实验。低缓存价（`@10%`）下基准档出现 `+3.2%`，仅因该档位人为把交接后命中率压低到 `90%`（低于该批会话真实 `98.2%–98.6%` 的活跃命中率）；在贴近实测的 `98%` 档位下同样净省 **16.8%**（`+34.6M eff10`），而保守档（`70%` 命中）或极短会话可能无法回本。运行 `python3 -B scripts/benchmark_my_logs.py example --matrix-json` 可看内置 6 轮三档敏感性矩阵，或者**直接用下文命令 60 秒拿你自己的历史日志验证效果**。
+> \* **不注水的透明口径**：首字断崖、`30 分钟+` 缓存归零、`72 s` 压缩卡顿与 `340` 次压缩后重读均来自真实 3,034 轮历史日志直接观测；“用插件后”的降幅来自 `benchmark_my_logs.py` 的反事实回放估算，并非服务商账单或受控 A/B 实验。低缓存价（`@10%`）下基准档出现 `+3.2%`，仅因该档位人为把交接后命中率压低到 `90%`（低于该批会话真实 `98.2%–98.6%` 的活跃命中率）；在贴近实测的 `98%` 档位下同样净省 **16.8%**（`+34.6M eff10`），而保守档（`70%` 命中）或极短会话可能无法回本。运行 `python3 -B scripts/benchmark_my_logs.py example --matrix-json` 可看内置 6 轮三档敏感性矩阵，或者**直接用下文命令 60 秒生成你自己的脱敏实测报告卡**。
 
 ---
 
-## 按基础设施标准打磨，而非玩具脚本
+## 60 秒用自己的真实日志验货（纯只读 + 一键出分享卡）
 
-- **SHA-256 固定版本交接（`/handoff`）**：每次交接固化一份五段式精简笔记（目标与约束、已改文件与符号、未解失败与检查、已否决方案、下一步与活跃文件），继承会话按精确快照摘要读取——旧会话后续怎么改，都**绝不会**篡改新会话已经拿到的版本。
-- **活跃目标防覆盖 & 崩溃安全接力**：调用本地 `ConversationService` 前先持久化派发意图，哪怕宿主在创建中途断连或响应丢失，重试也能精准对账恢复、绝不建出一堆重复会话；刷新等待中的目标就地更新，刷新已活跃目标则锁定原已交付版本不变，把补充内容拆成独立 `followup_digest` 交付。
-- **手动新会话绝对干净 & 有界重试**：你自己新建的无关对话绝不会被错误注入历史交接；已绑定的继承会话最多重提 3 次（间隔 ≥ 60 秒），且仅在命令以退出码 `0` 验证输出后才记为已确认。
-- **纯标准库零依赖、隐私铁壁**：Python 3.9+ 纯标准库（0 第三方包，无需 `pip install`），数据存放在仓库外 `~/.antigravity-anchors`（`0700` 目录 / `0600` 文件），内置常见密钥自动脱敏、策略损坏自动熔断、零云端遥测。
-- **不信宣传？60 秒用自己的日志验货**：内置纯只读 `scripts/benchmark_my_logs.py`，不读不打任何对话正文，直接在本地算出你自己的真实延迟拐点与节省空间。
+别只听我们说——装好插件后，**直接复制下面这段 Prompt 发给 Antigravity**，即可在纯只读、不触碰任何对话正文的前提下，用你自己的历史长会话跑出「用插件前 vs 用插件后」实测报告，并自动导出**隐私安全、可直接发帖分享的 Markdown / SVG 成绩单**（零对话正文、零本机路径、零模型名、零会话 ID）。
 
-**最适合**：跨多轮、跨会话的深度开发、排障或研究任务，追求快首字与无损上下文接力。**不必安装**：随手问两句就结束的短对话，或禁止本地留存任务摘要的环境。底层私有存储依赖 POSIX 目录描述符与文件锁（支持 `macOS` / `Linux`，1.5.0 暂不支持原生 Windows 存储）。
+> **欢迎晒出你的实测卡！** 把脱敏后的 Markdown 对比表或 SVG 卡片发到本仓库的 **GitHub Discussions / Issues**，一起对比不同工作流下的收益并校准默认阈值。
 
----
+```text
+我刚刚安装了本地插件 ~/.gemini/config/plugins/compaction-guard/。
+请用插件自带的纯只读脚本 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py，帮我用我自己过往的真实长会话做一次「用插件前 vs 用插件后」的实测评估，并严格遵守隐私边界（只输出聚合统计指标，不要读取或打印任何对话正文、源码、密钥或业务数据）。
 
-## 安装指南
+请按以下 3 步执行：
 
-### 环境要求
+1. 先只读列出我本机压缩次数最多、上下文最长的 Top 12 会话元数据清单（仅展示排名、压缩次数、峰值上下文、轮数、日期和 ID），运行：
+   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
+   列出来后先停下来让我确认要测哪几条（例如我回复“测前 5 条”或指定 ID）。
 
-- **Antigravity Desktop**（已在 `2.37.0` 完成全流程桌面端实测）
-- **macOS 或 Linux**（POSIX 文件系统）
-- **Python 3.9+**（纯标准库，无需 `pip install` 或虚拟环境）
+2. 等我确认授权具体会话 ID 后，仅针对我指定的 ID 运行完整回放并生成脱敏分享报告卡：
+   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <我授权的ID列表> --card-md /tmp/compaction-guard-card.md --card-svg /tmp/compaction-guard-card.svg
 
-### 1. 获取代码
-
-克隆仓库（或从 GitHub Releases 下载并解压 `v1.5.0.zip`），进入插件目录：
-
-```sh
-git clone https://github.com/Riho-He/agy_compaction-guard.git
-cd agy_compaction-guard
+3. 根据跑出的真实数据，给我输出一份简洁的【用插件前 vs 用插件后】对比表，并结合我的数据判断默认的 260k / 70k / 30m TTL 参数需不需要针对我的习惯微调。
 ```
 
-### 2. 安装到 Antigravity
-
-全局安装路径为 `~/.gemini/config/plugins/compaction-guard`。如果只想先在单个项目中试用，可将同一目录安装到 `<workspace>/.agents/plugins/compaction-guard`。升级前请关闭 Antigravity、备份 `~/.antigravity-anchors`，先执行下文的“保留历史卸载”，再安装新版本（安装脚本默认拒绝覆盖已有目录）。
-
-在 `compaction-guard` 目录内（或设置 `RELEASE_DIR` 为其绝对路径）执行：
+也可以直接在终端手动执行 `scripts/benchmark_my_logs.py`：
 
 ```sh
-(
-  set -eu
-  src=${RELEASE_DIR:-"$PWD"}
-  plugin="$HOME/.gemini/config/plugins/compaction-guard"
-  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.0") else "Expected Compaction Guard 1.5.0")' "$src/plugin.json"
-  if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
-  mkdir -p "$HOME/.gemini/config/plugins"
-  stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
-  trap 'if [ -d "$stage" ]; then rm -r -- "$stage"; fi' EXIT
-  cp -R "$src/scripts" "$src/skills" "$src/rules" "$src/tests" "$src/tools" "$src/docs" "$src/.github" "$stage/"
-  cp "$src/plugin.json" "$src/hooks.json" "$src/README.md" "$src/README.zh-CN.md" "$src/LICENSE" "$src/SECURITY.md" "$src/CHANGELOG.md" "$src/.gitignore" "$stage/"
-  python3 -B -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$stage" "$plugin"
-)
+# 1. 只读列出本机压缩最多 / 上下文最长的 Top 12 会话元数据
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
+
+# 2. 对指定会话 ID 运行回放并导出隐私安全的 Markdown + SVG 分享卡片
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <ID1> <ID2> --card-md benchmark-card.md --card-svg benchmark-card.svg
+
+# 3. 无需本地日志，直接查看内置 6 轮敏感性矩阵
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py example --matrix-json
 ```
-
-### 3. 自检并启用
-
-运行内置自检（成功时返回 `"version": "1.5.0"` 且 `"ok": true`）：
-
-```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/compaction-guard/scripts/guard.py" --self-check
-```
-
-随后在 Antigravity 中打开 **Customizations → Installed**，启用 **Compaction Guard** 并开启新对话即可。完整的 5 分钟桌面端验活清单及 `2.37.0` 实测记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md)（[Antigravity 插件文档](https://antigravity.google/docs/plugins) · [Hook 规范](https://antigravity.google/docs/build-plugins)）。
 
 ---
 
@@ -164,7 +195,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/co
 
 > 自动续跑模式（`--mode continue`）默认关闭，需在策略中显式开启并由用户授权，开启后会向宿主配置的模型发送指令与摘要引用（会产生正常模型用量）。
 
-### 本地离线体验（无需调用模型）
+<details>
+<summary><strong>本地离线体验（无需调用模型）</strong></summary>
 
 下面这段命令会在临时目录里写入一条合成交接笔记、提取摘要并从无关目录读回验证，结束后自动清理临时目录：
 
@@ -195,42 +227,18 @@ NOTE
 )
 ```
 
+</details>
+
 ---
 
-## 60 秒用自己的真实日志验货（纯只读）
+## 按基础设施标准打磨，而非玩具脚本
 
-别只听我们说——装好插件后，**直接点击右上角复制下面这段 Prompt 发给 Antigravity**，即可在纯只读、不触碰任何对话正文的前提下，用你自己的历史长会话跑出真实的「用插件前 vs 用插件后」实测报告。
+- **SHA-256 固定版本交接（`/handoff`）**：每次交接固化一份五段式精简笔记（目标与约束、已改文件与符号、未解失败与检查、已否决方案、下一步与活跃文件），继承会话按精确快照摘要读取——旧会话后续怎么改，都**绝不会**篡改新会话已经拿到的版本。
+- **活跃目标防覆盖 & 崩溃安全接力**：调用本地 `ConversationService` 前先持久化派发意图，哪怕宿主在创建中途断连或响应丢失，重试也能精准对账恢复、绝不建出一堆重复会话；刷新等待中的目标就地更新，刷新已活跃目标则锁定原已交付版本不变，把补充内容拆成独立 `followup_digest` 交付。
+- **手动新会话绝对干净 & 有界重试**：你自己新建的无关对话绝不会被错误注入历史交接；已绑定的继承会话最多重提 3 次（间隔 ≥ 60 秒），且仅在命令以退出码 `0` 验证输出后才记为已确认。
+- **纯标准库零依赖、隐私铁壁**：Python 3.9+ 纯标准库（0 第三方包，无需 `pip install`），数据存放在仓库外 `~/.antigravity-anchors`（`0700` 目录 / `0600` 文件），内置常见密钥自动脱敏、策略损坏自动熔断、零云端遥测。
 
-> **欢迎把你的实测结果反馈过来！** 跑完后欢迎把**脱敏后的聚合对比表**（不含对话正文、本机路径或会话 ID）发到本仓库的 **GitHub Issues 或 Discussions**——不同模型、不同开发场景下的真实数据能帮大家一起验证效果，也方便我们持续校准默认阈值。
-
-```text
-我刚刚安装了本地插件 ~/.gemini/config/plugins/compaction-guard/。
-请用插件自带的纯只读脚本 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py，帮我用我自己过往的真实长会话做一次「用插件前 vs 用插件后」的实测评估，并严格遵守隐私边界（只输出聚合统计指标，不要读取或打印任何对话正文、源码、密钥或业务数据）。
-
-请按以下 3 步执行：
-
-1. 先只读列出我本机压缩次数最多、上下文最长的 Top 12 会话元数据清单（仅展示排名、压缩次数、峰值上下文、轮数、日期和 ID），运行：
-   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
-   列出来后先停下来让我确认要测哪几条（例如我回复“测前 5 条”或指定 ID）。
-
-2. 等我确认授权具体会话 ID 后，仅针对我指定的 ID 运行完整前后对比与插件回放压测：
-   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <我授权的ID列表>
-
-3. 根据脚本跑出的真实数据，给我输出一份简洁的【用插件前 vs 用插件后】详细对比表（覆盖：平均上下文、有效 Token 成本 @10%/25% 缓存价、预估耗时、缓存 TTL 失效浪费、切模型档位浪费、内置压缩停顿与重读次数、工具膨胀 Top3、以及 guard.py 在我日志上的 p99 延迟与触发率），并结合我的数据判断默认的 260k / 70k / 30m TTL 参数需不需要针对我的习惯微调。
-```
-
-也可以直接在终端手动执行 `scripts/benchmark_my_logs.py`：
-
-```sh
-# 1. 只读列出本机压缩最多 / 上下文最长的 Top 12 会话元数据
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
-
-# 2. 对指定会话 ID 运行「用插件前 vs 用插件后」回放评估
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <ID1> <ID2>
-
-# 3. 无需本地日志，直接查看内置 6 轮敏感性矩阵
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py example --matrix-json
-```
+**最适合**：跨多轮、跨会话的深度开发、排障或研究任务，追求快首字与无损上下文接力。**不必安装**：随手问两句就结束的短对话，或禁止本地留存任务摘要的环境。底层私有存储依赖 POSIX 目录描述符与文件锁（支持 `macOS` / `Linux`，原生 Windows 支持已规划至 `v1.6.0`）。
 
 ---
 
@@ -288,6 +296,9 @@ stateDiagram-v2
 
 ## 卸载
 
+<details>
+<summary><strong>卸载插件（可选保留或彻底清除历史数据）</strong></summary>
+
 **仅卸载插件、保留历史笔记**（请先在 Antigravity 中禁用插件；脚本会拒绝符号链接或无法识别的目录）：
 
 ```sh
@@ -328,6 +339,8 @@ if store.exists():
 PY
 ```
 
+</details>
+
 ---
 
 ## 开发与验证
@@ -338,14 +351,14 @@ PY
 # 校验自动生成的 CLI 与配置参考文档
 python3 -B -W default tools/generate_reference.py --check
 
-# 运行全量测试（117 项，含真实回环 HTTP 与洁净室安装/卸载验证）
+# 运行全量测试（118 项，含真实回环 HTTP 与洁净室安装/卸载验证）
 COMPACTION_GUARD_REQUIRE_HTTP=1 python3 -B -W default -m unittest discover -s tests -v
 
 # 构建确定性发布 ZIP（目标路径须在源码树外）
-python3 -B tools/build_release.py ../v1.5.0.zip
+python3 -B tools/build_release.py ../v1.5.1.zip
 ```
 
-- **高强度自动化测试**：Python `3.9.6` 与 `3.14.6` 下均通过 `117/117` 单元测试与 `8/8` 自检（0 Warning）；CI 矩阵覆盖 `ubuntu-24.04` / `macos-latest` × Python `3.9` / `3.11` / `3.13`（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）。
+- **高强度自动化测试**：全量 `118/118` 单元测试与 `8/8` 自检零 Warning 通过；CI 矩阵覆盖 `ubuntu-24.04` / `macos-latest` × Python `3.9` / `3.11` / `3.13`（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）。
 - **真实桌面端验活**：已在 **Antigravity Desktop `2.37.0`**（`macOS 27.2 arm64`）完成全部 5 项实测，记录见 [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ---

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="Compaction Guard" width="88" height="88" />
+
 # Compaction Guard
 
 **English** | [简体中文](README.zh-CN.md)
@@ -8,22 +10,79 @@
 
 **Local, zero-dependency context watchdog & revision-pinned session relay for marathon coding and research chats.**
 
-![Version](https://img.shields.io/badge/release-v1.5.0-2A5E76?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/Riho-He/antigravity-compaction-guard?style=flat-square&color=2A5E76)](https://github.com/Riho-He/antigravity-compaction-guard/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Riho-He/antigravity-compaction-guard/ci.yml?style=flat-square&label=CI)](https://github.com/Riho-He/antigravity-compaction-guard/actions)
+[![Stars](https://img.shields.io/github/stars/Riho-He/antigravity-compaction-guard?style=flat-square&color=f59e0b)](https://github.com/Riho-He/antigravity-compaction-guard/stargazers)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20stdlib%20only-0ea5e9?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-475569?style=flat-square)
-![Antigravity](https://img.shields.io/badge/Antigravity%20Desktop-2.37.0%20verified-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-117%2F117%20passing-16a34a?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)
+
+[Install in 10s](#installation) · [Self-Benchmark in 60s](#benchmark-on-your-own-logs-in-60-seconds-read-only) · [Real-Log Proof](#proof-from-real-logs-not-toy-demos) · [CLI & Policy Reference](docs/REFERENCE.md)
 
 </div>
 
 ---
+
+<p align="center">
+  <img src="assets/hero-ttft-comparison.svg" alt="Compaction Guard real-world TTFT latency cliff and savings" width="100%" />
+</p>
 
 ### Real-World Impact at a Glance (3,034 Real Long-Session Turns · 834.6M Input Tokens)
 
 | **`196.8 s` → `8.8 s`** | **`~2.9 Hours Saved`** | **`340` → `0` Amnesia Re-reads** | **`1.73 ms` P99 · `98.25%` Silent** |
 | :---: | :---: | :---: | :---: |
 | Escape 3+ minute cold-cache first-token freezes back to `0–100k` speed | `−16.4%` covered wait time across 10 real 500k+ sessions (`1,047.6m → 875.4m`) | Replaces 21 built-in compactions (`72s` stalls, `16.2` file re-reads each) with pinned 5-section handoffs | Pure Python stdlib, `1.10 ms` P50 in-process hook, zero pip installs, zero cloud telemetry |
+
+---
+
+## Installation
+
+**Prerequisites:** Antigravity Desktop (live-verified on `2.37.0`), macOS or Linux (POSIX), Python `3.9+` (standard library only — zero `pip install`).
+
+### Option 1 — Paste 1 Sentence into Antigravity (Fastest)
+
+```text
+Clone https://github.com/Riho-He/antigravity-compaction-guard into ~/.gemini/config/plugins/compaction-guard and run python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check to verify.
+```
+
+### Option 2 — 1-Line Terminal Install
+
+```sh
+git clone --depth 1 https://github.com/Riho-He/antigravity-compaction-guard.git ~/.gemini/config/plugins/compaction-guard && python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/guard.py --self-check
+```
+
+Then open **Customizations → Installed** in Antigravity, enable **Compaction Guard**, and start a new chat. To trial inside a single repository first, install into `<workspace>/.agents/plugins/compaction-guard` instead. See [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) for the five-minute desktop check ([Antigravity plugin docs](https://antigravity.google/docs/plugins) · [Hook contract](https://antigravity.google/docs/build-plugins)).
+
+<details>
+<summary><strong>Advanced: Verified Atomic Install from Release ZIP / Local Checkout (CI-Tested)</strong></summary>
+
+For upgrades, close Antigravity, back up `~/.antigravity-anchors`, run the keep-history uninstall below, and then install the new version. This atomic script refuses to overwrite an existing directory and verifies `plugin.json` (`1.5.1`). Run from the extracted `v1.5.1.zip` or cloned repository directory (or set `RELEASE_DIR` to its absolute path):
+
+<!-- run: install -->
+```sh
+(
+  set -eu
+  src=${RELEASE_DIR:-"$PWD"}
+  plugin="$HOME/.gemini/config/plugins/compaction-guard"
+  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.1") else "Expected Compaction Guard 1.5.1")' "$src/plugin.json"
+  if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
+  mkdir -p "$HOME/.gemini/config/plugins"
+  stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
+  trap 'if [ -d "$stage" ]; then rm -r -- "$stage"; fi' EXIT
+  cp -R "$src/assets" "$src/scripts" "$src/skills" "$src/rules" "$src/tests" "$src/tools" "$src/docs" "$src/.github" "$stage/"
+  cp "$src/plugin.json" "$src/hooks.json" "$src/README.md" "$src/README.zh-CN.md" "$src/LICENSE" "$src/SECURITY.md" "$src/CHANGELOG.md" "$src/.gitignore" "$stage/"
+  python3 -B -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$stage" "$plugin"
+)
+```
+
+Verify the install (expects `"version": "1.5.1"` and `"ok": true`):
+
+<!-- run: verify -->
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/compaction-guard/scripts/guard.py" --self-check
+```
+
+</details>
 
 ---
 
@@ -40,7 +99,7 @@
 
 ## Proof From Real Logs (Not Toy Demos)
 
-The numbers below combine v1.5.0’s bundled read-only [`scripts/benchmark_my_logs.py`](scripts/benchmark_my_logs.py) and native host step-level TTFT telemetry across the exact same **10 real 500k+ Antigravity sessions (3,034 turns, 834.6M input tokens, 21 built-in compactions)**:
+The numbers below combine the bundled read-only [`scripts/benchmark_my_logs.py`](scripts/benchmark_my_logs.py) and native host step-level TTFT telemetry across the exact same **10 real 500k+ Antigravity sessions (3,034 turns, 834.6M input tokens, 21 built-in compactions)**:
 
 ### 1. The First-Token (TTFT) & Latency Cliff
 
@@ -70,9 +129,9 @@ The numbers below combine v1.5.0’s bundled read-only [`scripts/benchmark_my_lo
 - While active (`<30 min`), median cache hit holds steady at **`98.2%–98.6%`**. Past **30 minutes** idle, median hit drops straight to **`0.0%`** and **`62.3%`** (`33/53`) suffer a full cold replay.
 - Across all **21 built-in compactions**, median stall was **`72.0 s`**, context collapsed to **`39,249` tokens**, and agents had to **re-read previously opened files `340` times within 25 turns (`16.2` re-reads per compaction)** — with `read_file` alone generating **`68.8%`** of all tool output bloat (`run_command` 15.7%, search tools 5.9% → top 3 = **90.4%**).
 
-### 3. Before vs. After (v1.5.0 Replay on All 10 Sessions, 3,034 Turns)
+### 3. Before vs. After (Strict Counterfactual Replay on All 10 Sessions, 3,034 Turns)
 
-Replaying those 10 sessions with v1.5.0’s strict counterfactual model (`idle-relay` vs. `keep`, explicitly charging cold first-turn replay, anchor drafting, and reread overhead):
+Replaying those 10 sessions with the strict counterfactual model (`idle-relay` vs. `keep`, explicitly charging cold first-turn replay, anchor drafting, and reread overhead):
 
 | Metric | Baseline (`keep`) | Compaction Guard (`idle-relay`) | Impact |
 | --- | ---: | ---: | --- |
@@ -84,72 +143,41 @@ Replaying those 10 sessions with v1.5.0’s strict counterfactual model (`idle-r
 | Built-in compaction amnesia | 21 stalls (`72 s` med.), **340** file re-reads | Structured 5-section pinned handoffs | Keeps exact file paths, failures & next steps |
 | Hook runtime overhead & noise | — | P50 **`1.10 ms`** / P99 **`1.73 ms`** | **98.25%** zero-interruption (`53 / 3,034` alerts) |
 
-> \* **No-hype transparency:** The TTFT cliffs, `30m+` cache collapse, `72 s` pauses, and `340` post-compaction file re-reads are direct historical observations; the “After” deltas are counterfactual replay estimates from `benchmark_my_logs.py`, not provider invoices or a controlled A/B trial. Under cheap `@10%` cache pricing, the `base` profile (`90%` warm hit) shows `+3.2%` only because it assumes a *lower* post-relay hit rate than this workload’s real `98.2%–98.6%` active hit rate; under the `98%` profile matching observed active hits, `idle-relay` saves **16.8%** (`+34.6M eff10`), while conservative (`70%` hit) or very short chats may not break even. Run `python3 -B scripts/benchmark_my_logs.py example --matrix-json` for the bundled 6-turn sensitivity matrix, or **prove the numbers on your own logs in 60 seconds below**.
+> \* **No-hype transparency:** The TTFT cliffs, `30m+` cache collapse, `72 s` pauses, and `340` post-compaction file re-reads are direct historical observations; the “After” deltas are counterfactual replay estimates from `benchmark_my_logs.py`, not provider invoices or a controlled A/B trial. Under cheap `@10%` cache pricing, the `base` profile (`90%` warm hit) shows `+3.2%` only because it assumes a *lower* post-relay hit rate than this workload’s real `98.2%–98.6%` active hit rate; under the `98%` profile matching observed active hits, `idle-relay` saves **16.8%** (`+34.6M eff10`), while conservative (`70%` hit) or very short chats may not break even. Run `python3 -B scripts/benchmark_my_logs.py example --matrix-json` for the bundled 6-turn sensitivity matrix, or **generate your own privacy-safe benchmark card in 60 seconds below**.
 
 ---
 
-## Engineered Like Infrastructure, Not a Throwaway Script
+## Benchmark on Your Own Logs in 60 Seconds (Read-Only + Shareable Card)
 
-- **Cryptographically Revision-Pinned Handoffs (`/handoff`)**: Every handoff writes a concise five-section note (*Goal & constraints*, *Changed files & symbols*, *Open failures & checks*, *Rejected approaches*, *Next steps & active files*) pinned by SHA-256 snapshot digest. Later edits in the old chat can **never** mutate what the successor reads.
-- **Active-Target Protection & Crash-Safe Relay**: Persists durable dispatch intent *before* calling the local `ConversationService`. If the host drops a response mid-create, retries reconcile the exact operation without spawning duplicate chats. Refreshing a waiting target updates in place; refreshing an already-active target preserves its delivered revision and delivers new context via an independent `followup_digest`.
-- **Clean Manual Chats & Bounded Retries**: Manually opened chats always start clean by default. Bound successors receive their exact read command at most 3 times (≥60 seconds apart) and acknowledge **only** after verified exit code `0` output.
-- **Zero Dependencies, Hardened Privacy**: Pure Python 3.9+ standard library (`0` third-party packages), private POSIX storage (`0700` dirs / `0600` files) completely outside your Git repos in `~/.antigravity-anchors`, automatic credential redaction, fail-safe policy diagnostics, and zero cloud telemetry.
-- **Don’t Take Our Word For It — Self-Benchmark**: Ships with read-only `scripts/benchmark_my_logs.py` to measure your own latency cliffs, cache collapse, and projected savings locally without reading or printing a single line of conversation text.
+Don’t just take our numbers for it — right after installing, **copy and paste the prompt below directly into Antigravity** to run a strictly read-only, privacy-safe Before vs. After evaluation on your own historical long sessions and export a shareable Markdown / SVG report card (zero transcript text, local paths, model names, or session IDs).
 
-**Best fit:** Long coding, debugging, or research sessions that span chats where repeatable handoffs and fast TTFT matter. **Skip it** for quick one-off chats or environments prohibiting local note storage. Private storage requires POSIX directory descriptors and file locks (`macOS` / `Linux`; native Windows storage is out of scope for 1.5.0).
+> **Share your card!** Post your generated privacy-safe Markdown table or SVG report card in **GitHub Discussions or Issues** — real community benchmarks across different workloads help everyone verify the impact and calibrate default thresholds.
 
----
+```text
+I just installed the local plugin ~/.gemini/config/plugins/compaction-guard/.
+Use its read-only script `~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py` to run a Before vs. After evaluation on my own historical long sessions. Strictly respect privacy boundaries: output aggregate statistics only—never read or print conversation text, source code, secrets, or business data.
 
-## Installation
-
-### Prerequisites
-
-- **Antigravity Desktop** (live-verified on `2.37.0`)
-- **macOS or Linux** (POSIX filesystem)
-- **Python 3.9+** (standard library only — no `pip install`, no virtualenv)
-
-### 1. Clone or Download
-
-Clone this repository (or download and extract `v1.5.0.zip` from GitHub Releases) and enter the directory:
-
-```sh
-git clone https://github.com/Riho-He/agy_compaction-guard.git
-cd agy_compaction-guard
+Follow these 3 steps:
+1. List the metadata for my top 12 most-compacted / longest sessions (rank, compactions, peak context, turns, date, and ID only):
+   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
+   Stop and wait for me to confirm which session IDs to analyze.
+2. Once I approve specific IDs, run the full replay and export privacy-safe report cards only on those IDs:
+   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <approved IDs> --card-md /tmp/compaction-guard-card.md --card-svg /tmp/compaction-guard-card.svg
+3. Present the concise Before vs. After summary table and advise whether the default 260k / 70k / 30m thresholds need tuning for my workflow.
 ```
 
-### 2. Install into Antigravity
+Prefer running the CLI commands yourself?
 
-The global install path is `~/.gemini/config/plugins/compaction-guard`. To trial the plugin inside a single repository first, install the same directory at `<workspace>/.agents/plugins/compaction-guard` instead. For an upgrade, close Antigravity, back up `~/.antigravity-anchors`, run the keep-history uninstall below, and then install the new version. Installation refuses to overwrite an existing directory.
-
-From the `compaction-guard` directory (or with `RELEASE_DIR` set to its absolute path):
-
-<!-- run: install -->
 ```sh
-(
-  set -eu
-  src=${RELEASE_DIR:-"$PWD"}
-  plugin="$HOME/.gemini/config/plugins/compaction-guard"
-  python3 -B -c 'import json,sys; from pathlib import Path; m=json.loads(Path(sys.argv[1]).read_text()); sys.exit(0 if (m.get("name"),m.get("version"))==("compaction-guard","1.5.0") else "Expected Compaction Guard 1.5.0")' "$src/plugin.json"
-  if [ -e "$plugin" ] || [ -L "$plugin" ]; then echo "Install destination already exists" >&2; exit 1; fi
-  mkdir -p "$HOME/.gemini/config/plugins"
-  stage=$(mktemp -d "$HOME/.gemini/config/plugins/.compaction-guard-install.XXXXXXXX")
-  trap 'if [ -d "$stage" ]; then rm -r -- "$stage"; fi' EXIT
-  cp -R "$src/scripts" "$src/skills" "$src/rules" "$src/tests" "$src/tools" "$src/docs" "$src/.github" "$stage/"
-  cp "$src/plugin.json" "$src/hooks.json" "$src/README.md" "$src/README.zh-CN.md" "$src/LICENSE" "$src/SECURITY.md" "$src/CHANGELOG.md" "$src/.gitignore" "$stage/"
-  python3 -B -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$stage" "$plugin"
-)
+# 1. List your top 12 longest / most-compacted sessions (metadata only)
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
+
+# 2. Replay selected session IDs and export privacy-safe Markdown + SVG report cards
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <ID1> <ID2> --card-md benchmark-card.md --card-svg benchmark-card.svg
+
+# 3. Inspect the bundled 6-turn sensitivity matrix (no local logs needed)
+python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py example --matrix-json
 ```
-
-### 3. Verify & Enable
-
-Run the built-in self-check (expects `"version": "1.5.0"` and `"ok": true`):
-
-<!-- run: verify -->
-```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B -W default "$HOME/.gemini/config/plugins/compaction-guard/scripts/guard.py" --self-check
-```
-
-Then open **Customizations → Installed** in Antigravity, enable **Compaction Guard**, and start a new chat. See [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) for the five-minute desktop check and Antigravity Desktop `2.37.0` verification results. ([Antigravity plugin docs](https://antigravity.google/docs/plugins) · [Hook contract](https://antigravity.google/docs/build-plugins))
 
 ---
 
@@ -166,7 +194,8 @@ In any Antigravity conversation:
 
 > Continue mode (`--mode continue`) is opt-in and sends an authorized instruction plus the digest reference to the host’s configured model (which can incur normal model usage).
 
-### Try a Revision-Pinned Handoff Locally (No Model Required)
+<details>
+<summary><strong>Try a Revision-Pinned Handoff Locally (No Model Required)</strong></summary>
 
 This self-contained walkthrough creates a temporary workspace, writes a revision, extracts its digest, and reads it back from an unrelated working directory before cleaning up its temporary folder:
 
@@ -198,39 +227,18 @@ NOTE
 )
 ```
 
+</details>
+
 ---
 
-## Benchmark on Your Own Logs in 60 Seconds (Read-Only)
+## Engineered Like Infrastructure, Not a Throwaway Script
 
-Don’t just take our numbers for it — right after installing, **copy and paste the prompt below directly into Antigravity** to run a strictly read-only, privacy-safe Before vs. After evaluation on your own historical long sessions.
+- **Cryptographically Revision-Pinned Handoffs (`/handoff`)**: Every handoff writes a concise five-section note (*Goal & constraints*, *Changed files & symbols*, *Open failures & checks*, *Rejected approaches*, *Next steps & active files*) pinned by SHA-256 snapshot digest. Later edits in the old chat can **never** mutate what the successor reads.
+- **Active-Target Protection & Crash-Safe Relay**: Persists durable dispatch intent *before* calling the local `ConversationService`. If the host drops a response mid-create, retries reconcile the exact operation without spawning duplicate chats. Refreshing a waiting target updates in place; refreshing an already-active target preserves its delivered revision and delivers new context via an independent `followup_digest`.
+- **Clean Manual Chats & Bounded Retries**: Manually opened chats always start clean by default. Bound successors receive their exact read command at most 3 times (≥60 seconds apart) and acknowledge **only** after verified exit code `0` output.
+- **Zero Dependencies, Hardened Privacy**: Pure Python 3.9+ standard library (`0` third-party packages), private POSIX storage (`0700` dirs / `0600` files) completely outside your Git repos in `~/.antigravity-anchors`, automatic credential redaction, fail-safe policy diagnostics, and zero cloud telemetry.
 
-> **Share your results!** Once it finishes, you are very welcome to post your **anonymized aggregate table** (no conversation text, paths, or session IDs) in **GitHub Issues or Discussions** — real community numbers across different models and workloads help everyone verify the impact and calibrate the default thresholds.
-
-```text
-I just installed the local plugin ~/.gemini/config/plugins/compaction-guard/.
-Use its read-only script `~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py` to run a Before vs. After evaluation on my own historical long sessions. Strictly respect privacy boundaries: output aggregate statistics only—never read or print conversation text, source code, secrets, or business data.
-
-Follow these 3 steps:
-1. List the metadata for my top 12 most-compacted / longest sessions (rank, compactions, peak context, turns, date, and ID only):
-   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
-   Stop and wait for me to confirm which session IDs to analyze.
-2. Once I approve specific IDs, run the full replay only on those IDs:
-   python3 ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <approved IDs>
-3. Present a concise Before vs. After summary table (average context, effective token cost at 10%/25% cache pricing, estimated duration, idle TTL waste, model-switch waste, built-in compaction stalls, top 3 tool bloat sources, and hook P50/P99 latency & trigger rate) and advise whether the default 260k / 70k / 30m thresholds need tuning for my workflow.
-```
-
-Prefer running the CLI commands yourself? Run `scripts/benchmark_my_logs.py` directly in your terminal:
-
-```sh
-# 1. List your top 12 longest / most-compacted sessions (metadata only)
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py list --top 12
-
-# 2. Replay selected session IDs for Before vs. After metrics
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py analyze --cids <ID1> <ID2>
-
-# 3. Inspect the bundled 6-turn sensitivity matrix (no local logs needed)
-python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.py example --matrix-json
-```
+**Best fit:** Long coding, debugging, or research sessions that span chats where repeatable handoffs and fast TTFT matter. **Skip it** for quick one-off chats or environments prohibiting local note storage. Private storage requires POSIX directory descriptors and file locks (`macOS` / `Linux`; native Windows storage is planned for `v1.6.0`).
 
 ---
 
@@ -288,6 +296,9 @@ Full configuration schema, error codes, and privacy model: [docs/REFERENCE.md](d
 
 ## Uninstall
 
+<details>
+<summary><strong>Uninstall Plugin (Keep or Purge Private History)</strong></summary>
+
 **Uninstall plugin and keep handoff history** (disable the plugin in Antigravity first; refuses symlinks or unrecognized installs):
 
 <!-- run: uninstall-keep -->
@@ -330,6 +341,8 @@ if store.exists():
 PY
 ```
 
+</details>
+
 ---
 
 ## Development & Verification
@@ -340,14 +353,14 @@ From the repository root:
 # Check generated CLI & policy reference
 python3 -B -W default tools/generate_reference.py --check
 
-# Run full test suite (117 tests, including real loopback HTTP & cleanroom install/uninstall)
+# Run full test suite (118 tests, including real loopback HTTP & cleanroom install/uninstall)
 COMPACTION_GUARD_REQUIRE_HTTP=1 python3 -B -W default -m unittest discover -s tests -v
 
 # Build deterministic release ZIP outside the source tree
-python3 -B tools/build_release.py ../v1.5.0.zip
+python3 -B tools/build_release.py ../v1.5.1.zip
 ```
 
-- **Battle-tested**: `117/117` tests and `8/8` self-checks passing on Python `3.9.6` and `3.14.6` with zero warnings; CI matrix configured for `ubuntu-24.04` and `macos-latest` across Python `3.9`, `3.11`, and `3.13` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+- **Battle-tested**: `118/118` tests and `8/8` self-checks passing with zero warnings; CI matrix covers `ubuntu-24.04` and `macos-latest` across Python `3.9`, `3.11`, and `3.13` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 - **Live desktop verified**: All five real-host desktop checks passed on **Antigravity Desktop `2.37.0`** (`macOS 27.2 arm64`) — see [docs/LIVE_HOST_VERIFICATION.md](docs/LIVE_HOST_VERIFICATION.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ---

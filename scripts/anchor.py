@@ -2,7 +2,7 @@
 """
 Unified anchor resolver, lineage binding store, pre-write secret redactor,
 section-budgeted trimmer, and revision-locked private storage for
-Compaction Guard v1.5.0.
+Compaction Guard v1.5.1.
 
 Both `SessionStart`/`PreInvocation` hooks and the `/handoff` + auto-relay CLI
 route through this module so workspace isolation, lineage binding, permissions,
