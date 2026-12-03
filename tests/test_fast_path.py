@@ -103,15 +103,17 @@ class FastPathTests(unittest.TestCase):
                 dict(self.p, invocationNum=4, lastUserInput="different text")
             )
         )
-        # Trace the actual CLI function with the same arguments/interpreter isolation as the manifest.
+        # Trace the actual CLI entry directly (avoiding runpy->pkgutil->typing on Python 3.11-3.13).
         probe = """
-import runpy, sys
+import sys
 script = sys.argv[1]
 sys.argv = sys.argv[1:]
 sys.path.insert(0, './scripts')
+with open(script, 'rb') as stream:
+    code = compile(stream.read(), script, 'exec')
 before = set(sys.modules)
 try:
-    runpy.run_path(script, run_name='__main__')
+    exec(code, {'__name__': '__main__', '__file__': script})
 except SystemExit as done:
     assert done.code == 0
 """
