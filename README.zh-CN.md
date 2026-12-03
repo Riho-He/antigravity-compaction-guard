@@ -113,8 +113,8 @@
 克隆仓库（或从 GitHub Releases 下载并解压 `v1.5.0.zip`），进入插件目录：
 
 ```sh
-git clone https://github.com/Riho-He/compaction-guard.git
-cd compaction-guard
+git clone https://github.com/Riho-He/agy_compaction-guard.git
+cd agy_compaction-guard
 ```
 
 ### 2. 安装到 Antigravity

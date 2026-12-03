@@ -113,8 +113,8 @@ Replaying those 10 sessions with v1.5.0’s strict counterfactual model (`idle-r
 Clone this repository (or download and extract `v1.5.0.zip` from GitHub Releases) and enter the directory:
 
 ```sh
-git clone https://github.com/Riho-He/compaction-guard.git
-cd compaction-guard
+git clone https://github.com/Riho-He/agy_compaction-guard.git
+cd agy_compaction-guard
 ```
 
 ### 2. Install into Antigravity
