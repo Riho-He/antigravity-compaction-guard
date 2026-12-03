@@ -147,7 +147,12 @@ class ArchitectureAndDocs(unittest.TestCase):
         directories = {p.parent for p in paths}
         local = {p.stem for p in paths} | {p.name for p in directories}
         std = Path(sysconfig.get_path("stdlib")).resolve()
-        library = [str(std), str(std / "lib-dynload")]
+        library = [
+            str(std),
+            str(std / "lib-dynload"),
+            str(std.parent / "DLLs"),
+            str(Path(sys.base_prefix).resolve() / "DLLs"),
+        ]
         for path in paths:
             tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=9, filename=str(path))
             for module in imports(tree):
