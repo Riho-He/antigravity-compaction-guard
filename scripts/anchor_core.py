@@ -3,7 +3,7 @@
 from hashlib import sha256
 import re
 
-SECTION = re.compile(r"(?m)^##[ \t]+([1-5])\.[ \t]+([^\r\n]+)$")
+SECTION = re.compile(r"(?m)^##[ \t]+([1-5])\.[ \t]+([^\r\n]+)\r?$")
 
 
 def section_parts(text):

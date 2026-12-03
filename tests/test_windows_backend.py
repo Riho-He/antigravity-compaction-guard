@@ -275,6 +275,41 @@ class WindowsBackendTests(unittest.TestCase):
             self.assertTrue(report["checks"]["windows_private_store"])
             self.assertTrue(report["checks"]["windows_file_lock"])
 
+    def test_crlf_five_section_anchor_and_v13_conversion(self):
+        import anchor_core
+
+        crlf_note = (
+            "# handoff\r\n"
+            f"- **Worktree**: {self.ws}\r\n"
+            "- **Task**: Mixed\r\n"
+            "- **Revision**: 2\r\n\r\n"
+            "## 1. Goal and constraints\r\n"
+            "Keep CRLF notes readable.\r\n\r\n"
+            "## 2. Changed files and symbols\r\n"
+            "scripts/anchor_core.py\r\n\r\n"
+            "## 3. Open failures and checks\r\n"
+            "None\r\n\r\n"
+            "## 4. Rejected approaches\r\n"
+            "None\r\n\r\n"
+            "## 5. Next steps and active files\r\n"
+            "Verify Windows CI.\r\n"
+        )
+        self.assertEqual(anchor_core.validate_five_sections(crlf_note), [])
+        _, parts = anchor_core.section_parts(crlf_note)
+        self.assertEqual([num for num, _, _ in parts], ["1", "2", "3", "4", "5"])
+        self.assertTrue(all("\r" not in title for _, title, _ in parts))
+
+        ident = anchor.workspace_identity(str(self.ws))
+        folder = self.root / ident["workspace_id"] / "tasks"
+        private_store.ensure_private_dir(str(folder))
+        head = folder / "Mixed.md"
+        head.write_bytes(crlf_note.encode("utf-8"))
+        if os.name == "posix":
+            head.chmod(0o600)
+        ref = anchor.reference_for_current(str(self.ws), "Mixed", 2, root=str(self.root))
+        self.assertTrue(ref["ok"], ref)
+        self.assertEqual(ref["revision"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
