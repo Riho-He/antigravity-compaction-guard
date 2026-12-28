@@ -541,6 +541,9 @@ _HARD_READ_CAP = 65_536
 
 
 def parse_anchor_metadata(text):
+    # 僅在解析文字標頭時剝除單一檔首 UTF-8 BOM，不更動原始雜湊位元組。
+    if text.startswith("\ufeff"):
+        text = text[1:]
     header = _SECTION.split(text, maxsplit=1)[0]
     meta = {}
     for line in header.splitlines():
@@ -1390,7 +1393,7 @@ def list_workspace_anchors(workspace_path, *, root=None):
                     title = next(
                         (
                             line[2:]
-                            for line in body.splitlines()
+                            for line in (body[1:] if body.startswith("\ufeff") else body).splitlines()
                             if line.startswith("# ")
                         ),
                         "",

@@ -222,12 +222,17 @@ def ensure_private_dir(path):
 
 
 def _open_file(parent, name, flags):
-    try:
-        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise UnsafePath("symlink") from None
-        raise
+    # macOS APFS 併發建立新檔時 O_CREAT | O_NOFOLLOW 可能短暫回傳 ENOENT，僅對建立旗標做有界重試。
+    for attempt in range(5):
+        try:
+            fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+            break
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise UnsafePath("symlink") from None
+            if exc.errno == errno.ENOENT and (flags & os.O_CREAT) and attempt < 4:
+                continue
+            raise
     try:
         _private(os.fstat(fd))
     except BaseException:

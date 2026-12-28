@@ -364,6 +364,9 @@ def _attach(record, root):
         if binding and binding.get("operation_id") != record["operation_id"]:
             return _failure("BINDING_CONFLICT", record)
         if not binding:
+            # 根會話沒有 incoming binding，但若已有 outgoing relay 代表它已是祖先節點，拒綁以防止形成環路。
+            if anchor.load_relay_record(cid, root=root):
+                return _failure("BINDING_CONFLICT", record)
             fields = (
                 "operation_id",
                 "workspace_id",
@@ -1502,6 +1505,9 @@ def execute_status(workspace_path, source_cid="", detail=False):
         if private_store.is_permission_denied(exc):
             return _failure("SANDBOX_BLOCKED", hint=registry.ERRORS["SANDBOX_BLOCKED"])
         raise
+    except (ValueError, KeyError, TypeError):
+        # 與 execute_relay / manage_operation 一致：損毀或超長的 journal 必須 fail closed。
+        return _failure("INVALID_INPUT_OR_RECORD")
 
     if (
         not ws

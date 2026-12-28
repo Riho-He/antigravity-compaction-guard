@@ -3,10 +3,14 @@
 from hashlib import sha256
 import re
 
-SECTION = re.compile(r"(?m)^##[ \t]+([1-5])\.[ \t]+([^\r\n]+)\r?$")
+# 標題必須含非空白字元，避免只有空白的標題通過驗證卻在 _budget 重建時失敗。
+SECTION = re.compile(r"(?m)^##[ \t]+([1-5])\.[ \t]+([^\r\n]*\S[^\r\n]*)\r?$")
 
 
 def section_parts(text):
+    # 只剝除檔首單一 UTF-8 BOM，避免影響 raw bytes 的 content_digest。
+    if text.startswith("\ufeff"):
+        text = text[1:]
     matches = list(SECTION.finditer(text))
     if not matches:
         return text.strip(), []
