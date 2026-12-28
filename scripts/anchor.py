@@ -1662,7 +1662,7 @@ def main():
             res = migrate_legacy_anchor(args.workspace, claim_legacy=args.claim_legacy)
         else:
             if args.file:
-                with open(args.file, encoding="utf-8") as f:
+                with open(args.file, "r", encoding="utf-8-sig") as f:
                     raw = f.read(1_048_577)
             else:
                 raw = sys.stdin.read(1_048_577)

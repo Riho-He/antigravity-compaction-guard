@@ -697,6 +697,93 @@ class RelayTransactionTests(unittest.TestCase):
         self.assertTrue(out["policy_diagnostics"])
         pf.unlink()
 
+    def test_cli_file_inputs_work_for_relay_refresh_recover_and_stdin_fallback(self):
+        script = str(ROOT / "scripts" / "handoff_session.py")
+        scope = ["--workspace", str(self.ws), "--source-cid", "source"]
+        scratch = self.folder / "scratch"
+        scratch.mkdir()
+        note1 = scratch / "note1.md"
+        note2 = scratch / "note2.md"
+        note3 = scratch / "note3.md"
+        note1.write_text(MD + "Round 1.\n", encoding="utf-8")
+        note2.write_text(MD + "Round 2.\n", encoding="utf-8")
+        note3.write_text(MD + "Round 3.\n", encoding="utf-8")
+
+        prompt_bom_crlf = scratch / "prompt-bom.txt"
+        prompt_bom_crlf.write_bytes(b"\xef\xbb\xbfVerify file input.\r\nReport checks.\r\n")
+        prompt_lf = scratch / "prompt-lf.txt"
+        prompt_lf.write_text("Verify file input.\nReport checks.\n", encoding="utf-8")
+
+        class _NoStdin:
+            def read(self, *_args, **_kwargs):
+                raise AssertionError("stdin must not be read when --anchor-file is supplied")
+
+        def run_cli(stdin_obj, *args):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.object(sys, "argv", [script, *args]))
+                stack.enter_context(mock.patch.object(sys, "stdin", stdin_obj))
+                stream = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                code = relay.main()
+            return code, json.loads(stream.getvalue())
+
+        # 1. Initial idle relay via --anchor-file
+        rc1, out1 = run_cli(_NoStdin(), "relay", *scope, "--mode", "idle", "--anchor-file", str(note1))
+        self.assertEqual(rc1, 0, out1)
+        self.assertTrue(out1["ok"])
+        self.assertEqual(out1["revision"], 1)
+
+        # 2. Refresh in place via --anchor-file
+        rc2, out2 = run_cli(_NoStdin(), "relay", *scope, "--refresh", "--mode", "idle", "--anchor-file", str(note2))
+        self.assertEqual(rc2, 0, out2)
+        self.assertTrue(out2["ok"])
+        self.assertEqual(out2["revision"], 2)
+        self.assertEqual(out2["conversation_id"], out1["conversation_id"])
+
+        # 3. Prepared offline continue via --anchor-file + BOM/CRLF --continue-prompt-file, recovered via LF file
+        with mock.patch.object(
+            relay,
+            "call_conversation_service",
+            side_effect=relay.ConversationServiceError("SERVICE_OFFLINE"),
+        ):
+            rc_off, out_off = run_cli(
+                _NoStdin(),
+                "relay",
+                *scope,
+                "--mode",
+                "continue",
+                "--force-new",
+                "--anchor-file",
+                str(note3),
+                "--continue-prompt-file",
+                str(prompt_bom_crlf),
+            )
+        self.assertEqual((rc_off, out_off["error_code"]), (3, "SERVICE_OFFLINE"))
+
+        rc_rec, out_rec = run_cli(
+            _NoStdin(),
+            "recover",
+            *scope,
+            "--continue-prompt-file",
+            str(prompt_lf),
+        )
+        self.assertEqual(rc_rec, 0, out_rec)
+        self.assertTrue(out_rec["ok"])
+
+        # 4. Backward compatibility: manual CLI stdin + inline --continue-prompt still works
+        rc_stdin, out_stdin = run_cli(
+            io.StringIO(MD + "Manual stdin.\n"),
+            "relay",
+            *scope,
+            "--mode",
+            "continue",
+            "--force-new",
+            "--continue-prompt",
+            "Inline manual prompt",
+        )
+        self.assertEqual(rc_stdin, 0, out_stdin)
+        self.assertTrue(out_stdin["ok"])
+        self.assertEqual(out_stdin["mode"], "continue")
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--kill-stage"]:

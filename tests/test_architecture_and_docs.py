@@ -383,6 +383,28 @@ class ArchitectureAndDocs(unittest.TestCase):
             with zipfile.ZipFile(output) as entries:
                 self.assertEqual(entries.namelist(), ["compaction-guard/plugin.json"])
 
+    def test_handoff_skill_prefers_file_input_flags(self):
+        doc = (ROOT / "skills" / "handoff" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("--anchor-file", doc)
+        self.assertIn("--continue-prompt-file", doc)
+        self.assertIn("anchor.py write", doc)
+        self.assertIn("--file", doc)
+        self.assertIsNone(
+            re.search(r"<<-?\s*['\"]?[A-Za-z_]+", doc),
+            "skills/handoff/SKILL.md should not instruct agents to embed drafts in shell heredocs",
+        )
+        actual = {
+            script: {
+                path: {opt for action in actions for opt in action.option_strings}
+                for path, actions, _ in commands
+            }
+            for script, commands in reference.contract().items()
+        }
+        self.assertIn("--anchor-file", actual["handoff_session.py"][("relay",)])
+        self.assertIn("--continue-prompt-file", actual["handoff_session.py"][("relay",)])
+        self.assertIn("--continue-prompt-file", actual["handoff_session.py"][("recover",)])
+        self.assertIn("--file", actual["anchor.py"][("write",)])
+
 
 if __name__ == "__main__":
     unittest.main()

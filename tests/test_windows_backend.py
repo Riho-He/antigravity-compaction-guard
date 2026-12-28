@@ -310,6 +310,185 @@ class WindowsBackendTests(unittest.TestCase):
         self.assertTrue(ref["ok"], ref)
         self.assertEqual(ref["revision"], 2)
 
+    def test_file_input_cli_flags_handle_crlf_utf8_bom_and_spaced_paths(self):
+        scratch = self.base / "scratch dir"
+        scratch.mkdir()
+        note_text = (
+            "## 1. Goal and constraints\r\n"
+            "Verify file inputs avoid rm -rf and git reset --hard false positives.\r\n\r\n"
+            "## 2. Changed files and symbols\r\n"
+            "scripts/handoff_session.py\r\n\r\n"
+            "## 3. Open failures and checks\r\n"
+            "None\r\n\r\n"
+            "## 4. Rejected approaches\r\n"
+            "Inline shell heredocs.\r\n\r\n"
+            "## 5. Next steps and active files\r\n"
+            "Verify Windows BOM + CRLF handling.\r\n"
+        )
+        note_file = scratch / "handoff 筆記.md"
+        note_file.write_bytes(b"\xef\xbb\xbf" + note_text.encode("utf-8"))
+
+        prompt_text = "Step 1: verify checks.\r\nStep 2: report result.\r\n"
+        prompt_file = scratch / "continue prompt.txt"
+        prompt_file.write_bytes(b"\xef\xbb\xbf" + prompt_text.encode("utf-8"))
+
+        prompt_lf = scratch / "continue-lf.txt"
+        prompt_lf.write_bytes(prompt_text.replace("\r\n", "\n").encode("utf-8"))
+
+        class _NoStdin:
+            def read(self, *_args, **_kwargs):
+                raise AssertionError("stdin must not be read when file flag is provided")
+
+        def run_cli(module, script_name, *cli_args):
+            script_path = str(SCRIPTS / script_name)
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.object(sys, "argv", [script_path, *cli_args]))
+                stack.enter_context(mock.patch.object(sys, "stdin", _NoStdin()))
+                out_buf = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                rc = module.main()
+            return rc, json.loads(out_buf.getvalue())
+
+        captured_bodies = []
+        created = []
+
+        def fake_rpc(method, body, **_kwargs):
+            if method == "GetConversation":
+                cid = body["conversationId"]
+                row = next((r for r in created if r["id"] == cid), None)
+                if row is None:
+                    row = {"id": cid, "metadata": {"projectId": "p"}, "annotations": {"title": "Fixture"}}
+                return {"conversation": row}
+            if method == "ListConversations":
+                return {"conversations": created}
+            if method == "CreateConversation":
+                captured_bodies.append(body)
+                rec = {
+                    "id": f"win-target-{len(created) + 1}",
+                    "metadata": {"projectId": body["projectId"], "tags": body["tags"]},
+                    "state": {"runState": "RUN_STATE_IDLE", "updateTime": "2026-01-01T00:00:00Z"},
+                }
+                created.append(rec)
+                return {"conversation": rec}
+            raise AssertionError(f"Unexpected RPC {method}")
+
+        with self.windows_mode():
+            # 1. anchor.py write --file strips UTF-8 BOM and publishes clean section headings
+            rc_write, out_write = run_cli(
+                anchor,
+                "anchor.py",
+                "write",
+                "--workspace",
+                str(self.ws),
+                "--task",
+                "bom-crlf",
+                "--file",
+                str(note_file),
+            )
+            self.assertEqual(rc_write, 0, out_write)
+            self.assertTrue(out_write["ok"])
+            self.assertEqual(out_write["revision"], 1)
+            ref = anchor.read_reference(out_write["digest"], root=str(self.root))
+            self.assertTrue(ref["ok"], ref)
+            self.assertNotIn("\ufeff", ref["body"])
+
+            # 2. handoff_session.py relay --mode continue reads --anchor-file and --continue-prompt-file without stdin
+            with mock.patch.object(handoff_session, "call_conversation_service", side_effect=fake_rpc):
+                rc_rel, out_rel = run_cli(
+                    handoff_session,
+                    "handoff_session.py",
+                    "relay",
+                    "--workspace",
+                    str(self.ws),
+                    "--source-cid",
+                    "src-win-file",
+                    "--mode",
+                    "continue",
+                    "--anchor-file",
+                    str(note_file),
+                    "--continue-prompt-file",
+                    str(prompt_file),
+                )
+            self.assertEqual(rc_rel, 0, out_rel)
+            self.assertTrue(out_rel["ok"])
+            self.assertEqual(out_rel["mode"], "continue")
+            self.assertEqual(len(captured_bodies), 1)
+            initial_prompt = captured_bodies[0]["prompt"][0]["text"]
+            self.assertIn("Step 1: verify checks.\nStep 2: report result.", initial_prompt)
+            self.assertNotIn("\ufeff", initial_prompt)
+            self.assertNotIn("\r", initial_prompt)
+
+            # 3. Cross-platform instruction_sha256 parity: prepared BOM+CRLF continue recovers via LF-without-BOM file
+            with mock.patch.object(
+                handoff_session,
+                "call_conversation_service",
+                side_effect=handoff_session.ConversationServiceError("SERVICE_OFFLINE"),
+            ):
+                rc_off, out_off = run_cli(
+                    handoff_session,
+                    "handoff_session.py",
+                    "relay",
+                    "--workspace",
+                    str(self.ws),
+                    "--source-cid",
+                    "src-win-rec",
+                    "--mode",
+                    "continue",
+                    "--anchor-file",
+                    str(note_file),
+                    "--continue-prompt-file",
+                    str(prompt_file),
+                )
+            self.assertEqual(rc_off, 3, out_off)
+            self.assertEqual(out_off["error_code"], "SERVICE_OFFLINE")
+
+            with mock.patch.object(handoff_session, "call_conversation_service", side_effect=fake_rpc):
+                rc_rec, out_rec = run_cli(
+                    handoff_session,
+                    "handoff_session.py",
+                    "recover",
+                    "--workspace",
+                    str(self.ws),
+                    "--source-cid",
+                    "src-win-rec",
+                    "--continue-prompt-file",
+                    str(prompt_lf),
+                )
+            self.assertEqual(rc_rec, 0, out_rec)
+            self.assertTrue(out_rec["ok"])
+
+            # 4. Missing file and oversized continuation prompt fail with INVALID_INPUT_OR_RECORD
+            rc_missing, out_missing = run_cli(
+                handoff_session,
+                "handoff_session.py",
+                "relay",
+                "--workspace",
+                str(self.ws),
+                "--source-cid",
+                "src-win-missing",
+                "--anchor-file",
+                str(scratch / "does-not-exist.md"),
+            )
+            self.assertEqual((rc_missing, out_missing["error_code"]), (1, "INVALID_INPUT_OR_RECORD"))
+
+            oversized_file = scratch / "oversized.txt"
+            oversized_file.write_text("x" * 1_048_577, encoding="utf-8")
+            rc_big, out_big = run_cli(
+                handoff_session,
+                "handoff_session.py",
+                "relay",
+                "--workspace",
+                str(self.ws),
+                "--source-cid",
+                "src-win-big",
+                "--mode",
+                "continue",
+                "--anchor-file",
+                str(note_file),
+                "--continue-prompt-file",
+                str(oversized_file),
+            )
+            self.assertEqual((rc_big, out_big["error_code"]), (1, "INVALID_INPUT_OR_RECORD"))
+
 
 if __name__ == "__main__":
     unittest.main()

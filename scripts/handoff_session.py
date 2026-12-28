@@ -1561,7 +1561,8 @@ def execute_status(workspace_path, source_cid="", detail=False):
 
 def _input(path, fallback, limit=1_048_576):
     if path:
-        with open(path, "r", encoding="utf-8") as stream:
+        # Strip optional UTF-8 BOM from Windows editors/PowerShell so headings and prompt hashes match POSIX inputs.
+        with open(path, "r", encoding="utf-8-sig") as stream:
             text = stream.read(limit + 1)
     else:
         text = fallback() if callable(fallback) else fallback
