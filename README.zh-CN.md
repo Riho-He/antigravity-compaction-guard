@@ -202,6 +202,8 @@ python3 -B ~/.gemini/config/plugins/compaction-guard/scripts/benchmark_my_logs.p
 | 源会话补充刷新 | 目标会话尚未启动时就地更新；若目标会话已活跃，则保留其已交付版本，并把新补充内容存为独立的 `followup_digest`。 |
 
 > 自动续跑模式（`--mode continue`）默认关闭，需在策略中显式开启并由用户授权，开启后会向宿主配置的模型发送指令与摘要引用（会产生正常模型用量）。
+>
+> **Agent 调用优先使用文件参数：** AI Agent 执行 `/handoff` 时，`skills/handoff/SKILL.md` 会要求先通过结构化写文件工具（如 `write_file`）将五段式交接草稿和续跑指令写入临时 UTF-8 文件（例如 `<artifactDir>/scratch/`），再在命令中仅传入 `--anchor-file`、`--continue-prompt-file` 或 `anchor.py write --file` 路径，避免把自然语言塞进 shell heredoc 或 inline `--continue-prompt` 字符串而误触发宿主静态命令安全扫描器。直接 `stdin` 与 `--continue-prompt` 仍保留用于手动终端调用。
 
 <details>
 <summary><strong>本地离线体验（无需调用模型）</strong></summary>

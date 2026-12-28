@@ -201,6 +201,8 @@ In any Antigravity conversation:
 | Refresh on source | Updates a waiting successor in place; if the successor is already active, preserves its delivered revision and saves new details under a separate `followup_digest`. |
 
 > Continue mode (`--mode continue`) is opt-in and sends an authorized instruction plus the digest reference to the host’s configured model (which can incur normal model usage).
+>
+> **File inputs for agent invocations:** When an AI agent runs `/handoff`, `skills/handoff/SKILL.md` directs it to write the 5-section draft and any continuation prompt into temporary UTF-8 files (e.g., `<artifactDir>/scratch/`) with a structured file-writing tool (`write_file`) and pass only `--anchor-file`, `--continue-prompt-file`, or `anchor.py write --file` to the shell command—avoiding free-form natural language in shell heredocs or inline `--continue-prompt` strings that can falsely trigger host static command safety scanners. Direct `stdin` and `--continue-prompt` remain supported for manual CLI usage.
 
 <details>
 <summary><strong>Try a Revision-Pinned Handoff Locally (No Model Required)</strong></summary>
